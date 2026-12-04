@@ -137,6 +137,21 @@ export function Editor({ template }: { template: Template }) {
     api.collect(template.id, data, true)
   }
 
+  const onTestEmail = async () => {
+    try {
+      const res = await fetch('/test-email', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ html: exportHtml() }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error || 'Could not send')
+      flash(`Test email sent to ${user?.email || 'your inbox'}`)
+    } catch (e) {
+      flash((e as Error).message)
+    }
+  }
+
   const onSave = async () => {
     const name = sigName || `${data.fields.name || 'My'} · ${template.name}`
     try {
@@ -295,6 +310,11 @@ export function Editor({ template }: { template: Template }) {
           <button type="button" className="btn" onClick={onShare}>
             Share link
           </button>
+          {user && (
+            <button type="button" className="btn" onClick={onTestEmail}>
+              Email me a test
+            </button>
+          )}
         </div>
 
         <div className="save">
