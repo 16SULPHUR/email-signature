@@ -231,6 +231,9 @@ const ALLOWED = new Set([
   'ol',
   'li',
   'blockquote',
+  'h1',
+  'h2',
+  'h3',
   'a',
   'span',
 ])
@@ -283,6 +286,10 @@ export function sanitizeHtml(input: string) {
       out.push(
         '<blockquote style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">',
       )
+    } else if (/^h[123]$/.test(name)) {
+      out.push(`<${name} style="margin:0.8em 0 0.4em;line-height:1.25">`)
+    } else if (name === 'p') {
+      out.push('<p style="margin:0 0 0.6em">')
     } else {
       out.push(`<${name}>`)
     }

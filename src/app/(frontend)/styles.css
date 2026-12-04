@@ -1942,11 +1942,72 @@ td.tracker__actions > * {
   line-height: 1.5;
 }
 
-.rte__area[data-empty]::before {
+.rte__area p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   color: var(--muted);
   pointer-events: none;
-  position: absolute;
+  float: left;
+  height: 0;
+}
+
+.rte__area p {
+  margin: 0 0 0.6em;
+}
+
+.rte__area h1,
+.rte__area h2,
+.rte__area h3 {
+  margin: 0.8em 0 0.4em;
+  line-height: 1.25;
+}
+
+.rte__area h1 {
+  font-size: 1.5em;
+}
+
+.rte__area h2 {
+  font-size: 1.25em;
+}
+
+.rte__area h3 {
+  font-size: 1.05em;
+}
+
+.rte__area ul,
+.rte__area ol {
+  margin: 0 0 0.6em;
+  padding-left: 1.5em;
+}
+
+.rte__btn--on {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.rte__btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.rte__select {
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.rte__link {
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rte__link .input {
+  flex: 1;
 }
 
 .rte__area blockquote {
@@ -2034,3 +2095,24 @@ td.tracker__actions > * {
   }
 }
 .health{list-style:none;margin:0;padding:0}
+
+.compose__modes {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.bulk__text {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.bulk__rows {
+  max-height: 260px;
+  overflow-y: auto;
+  margin-top: 12px;
+}
+
+.bulk__row--on {
+  border-color: var(--accent);
+}

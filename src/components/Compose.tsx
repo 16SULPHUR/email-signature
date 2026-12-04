@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useMemo, useState } from 'react'
 
+import { BulkPanel, type BulkRow } from '@/components/BulkPanel'
 import { RichEditor } from '@/components/RichEditor'
 import { TrackerNotice } from '@/components/TrackerNotice'
 import {
@@ -46,6 +47,9 @@ function ComposeInner() {
   const [tplName, setTplName] = useState('')
   const [picked, setPicked] = useState<number[]>([])
   const [vars, setVars] = useState<Record<string, string>>({})
+  const [mode, setMode] = useState<'single' | 'bulk'>('single')
+  const [rows, setRows] = useState<BulkRow[]>([])
+  const [selected, setSelected] = useState(0)
   const [sent, setSent] = useState<{ id: string; to: string }>()
 
   useEffect(() => {
@@ -72,21 +76,35 @@ function ComposeInner() {
       .catch(() => {})
   }, [user, router])
 
+  const columns = useMemo(() => Object.keys(rows[0]?.vars || {}), [rows])
   const names = useMemo(() => {
     const text = `${subject} ${html.replace(/<[^>]+>/g, ' ')}`
     return [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1].trim().toLowerCase()))]
   }, [subject, html])
+  const bulk = mode === 'bulk'
+  const manual = bulk ? names.filter((n) => !columns.includes(n)) : names
+  const previewRow = bulk ? rows[selected] : undefined
+  const previewVars = useMemo(
+    () => (previewRow ? { ...vars, ...previewRow.vars } : vars),
+    [vars, previewRow],
+  )
+  const pickerVars = useMemo(
+    () => [
+      ...new Set([...columns.filter((c) => !['email'].includes(c)), 'name', 'company', 'role']),
+    ],
+    [columns],
+  )
 
   useEffect(() => {
     if (!status?.email) return
     const timer = setTimeout(() => {
       api
-        .mailPreview(html, sigId, vars)
+        .mailPreview(html, sigId, previewVars)
         .then((r) => setPreview(r.html))
         .catch(() => {})
     }, 350)
     return () => clearTimeout(timer)
-  }, [status?.email, html, sigId, vars])
+  }, [status?.email, html, sigId, previewVars])
 
   if (!user) return null
 
@@ -268,6 +286,26 @@ function ComposeInner() {
                 Disconnect
               </button>
             </p>
+            <div className="compose__modes" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!bulk}
+                className={`btn${bulk ? '' : ' btn--primary'}`}
+                onClick={() => setMode('single')}
+              >
+                One email
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={bulk}
+                className={`btn${bulk ? ' btn--primary' : ''}`}
+                onClick={() => setMode('bulk')}
+              >
+                Bulk send
+              </button>
+            </div>
             <div className="fields">
               <div className="field field--wide">
                 <label htmlFor="cp-tpl">Template</label>
@@ -317,8 +355,8 @@ function ComposeInner() {
                   {'{{company}}'} or {'{{role}}'} and fill them in for each email.
                 </p>
               </div>
-              {names.length > 0 &&
-                names.map((n) => (
+              {manual.length > 0 &&
+                manual.map((n) => (
                   <div className="field" key={n}>
                     <label htmlFor={`cp-var-${n}`}>{n}</label>
                     <input
@@ -330,31 +368,35 @@ function ComposeInner() {
                     />
                   </div>
                 ))}
-              <div className="field">
-                <label htmlFor="cp-to">To</label>
-                <input
-                  id="cp-to"
-                  type="email"
-                  className="input"
-                  required
-                  maxLength={200}
-                  autoFocus
-                  autoComplete="off"
-                  value={to}
-                  onChange={(e) => setTo(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="cp-name">Recipient name (optional)</label>
-                <input
-                  id="cp-name"
-                  className="input"
-                  maxLength={200}
-                  autoComplete="off"
-                  value={toName}
-                  onChange={(e) => setToName(e.target.value)}
-                />
-              </div>
+              {!bulk && (
+                <>
+                  <div className="field">
+                    <label htmlFor="cp-to">To</label>
+                    <input
+                      id="cp-to"
+                      type="email"
+                      className="input"
+                      required
+                      maxLength={200}
+                      autoFocus
+                      autoComplete="off"
+                      value={to}
+                      onChange={(e) => setTo(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="cp-name">Recipient name (optional)</label>
+                    <input
+                      id="cp-name"
+                      className="input"
+                      maxLength={200}
+                      autoComplete="off"
+                      value={toName}
+                      onChange={(e) => setToName(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
               <div className="field field--wide">
                 <label htmlFor="cp-subject">Subject</label>
                 <input
@@ -368,7 +410,13 @@ function ComposeInner() {
               </div>
               <div className="field field--wide">
                 <label htmlFor="cp-body">Message</label>
-                <RichEditor id="cp-body" value={html} onChange={setHtml} resetKey={editorKey} />
+                <RichEditor
+                  id="cp-body"
+                  value={html}
+                  onChange={setHtml}
+                  resetKey={editorKey}
+                  variables={pickerVars}
+                />
               </div>
               <div className="field field--wide">
                 <span className="field__label">Saved attachments</span>
@@ -420,45 +468,74 @@ function ComposeInner() {
                   </span>
                 </div>
               </div>
-              <div className="field field--wide">
-                <span className="field__label">Attachments for this email only</span>
-                <div className="compose__attach">
-                  <label className="btn" htmlFor="cp-files">
-                    + Attach files
-                  </label>
-                  <input
-                    id="cp-files"
-                    type="file"
-                    multiple
-                    hidden
-                    onChange={(e) => {
-                      addFiles(e.target.files)
-                      e.target.value = ''
-                    }}
-                  />
-                  <span className="hint">
-                    Up to {status.limits.attachments} files,{' '}
-                    {status.limits.attachmentBytes / 1024 / 1024} MB total
-                  </span>
-                </div>
-                {files.length > 0 && (
-                  <ul className="compose__files">
-                    {files.map((f, i) => (
-                      <li key={`${f.name}-${i}`}>
-                        {f.name}{' '}
-                        <span className="hint">{Math.max(1, Math.round(f.size / 1024))} KB</span>{' '}
-                        <button
-                          type="button"
-                          className="btn btn--text"
-                          onClick={() => setFiles(files.filter((_, j) => j !== i))}
-                        >
-                          Remove
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              {!bulk && (
+                <>
+                  <div className="field field--wide">
+                    <span className="field__label">Attachments for this email only</span>
+                    <div className="compose__attach">
+                      <label className="btn" htmlFor="cp-files">
+                        + Attach files
+                      </label>
+                      <input
+                        id="cp-files"
+                        type="file"
+                        multiple
+                        hidden
+                        onChange={(e) => {
+                          addFiles(e.target.files)
+                          e.target.value = ''
+                        }}
+                      />
+                      <span className="hint">
+                        Up to {status.limits.attachments} files,{' '}
+                        {status.limits.attachmentBytes / 1024 / 1024} MB total
+                      </span>
+                    </div>
+                    {files.length > 0 && (
+                      <ul className="compose__files">
+                        {files.map((f, i) => (
+                          <li key={`${f.name}-${i}`}>
+                            {f.name}{' '}
+                            <span className="hint">
+                              {Math.max(1, Math.round(f.size / 1024))} KB
+                            </span>{' '}
+                            <button
+                              type="button"
+                              className="btn btn--text"
+                              onClick={() => setFiles(files.filter((_, j) => j !== i))}
+                            >
+                              Remove
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </>
+              )}
+              {bulk && status && (
+                <BulkPanel
+                  rows={rows}
+                  setRows={(fn) => setRows(fn)}
+                  selected={selected}
+                  onSelect={setSelected}
+                  subject={subject}
+                  html={html}
+                  sigId={sigId}
+                  picked={picked}
+                  shared={vars}
+                  used={{
+                    hour: status.usedHour,
+                    day: status.usedDay,
+                    perHour: status.limits.perHour,
+                    perDay: status.limits.perDay,
+                  }}
+                  onUsed={(usedHour, usedDay) =>
+                    setStatus((st) => st && { ...st, usedHour, usedDay })
+                  }
+                  onReconnect={() => setStatus((st) => st && { ...st, email: null })}
+                />
+              )}
               <div className="field field--wide">
                 <label htmlFor="cp-sig">Signature</label>
                 <select
@@ -489,9 +566,11 @@ function ComposeInner() {
             </p>
             {error && <p className="error">{error}</p>}
             <div className="tracker__actions">
-              <button className="btn btn--primary" disabled={busy || !html}>
-                {busy ? 'Sending…' : 'Send'}
-              </button>
+              {!bulk && (
+                <button className="btn btn--primary" disabled={busy || !html}>
+                  {busy ? 'Sending…' : 'Send'}
+                </button>
+              )}
               <Link href="/track" className="btn btn--text">
                 Cancel
               </Link>
@@ -499,7 +578,7 @@ function ComposeInner() {
           </form>
           <aside className="panel compose__preview">
             <p className="hint">
-              Preview · to {to || '…'} · {subject || 'no subject'}
+              Preview · to {(bulk ? previewRow?.email : to) || '…'} · {subject || 'no subject'}
             </p>
             <iframe
               title="Email preview"

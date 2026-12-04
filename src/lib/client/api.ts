@@ -102,6 +102,8 @@ export const api = {
     fetch('/api/mail/status', { credentials: 'include' }).then((r) =>
       json<{
         available: boolean
+        usedHour: number
+        usedDay: number
         email: string | null
         limits: {
           perHour: number
