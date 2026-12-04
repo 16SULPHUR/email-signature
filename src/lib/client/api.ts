@@ -7,7 +7,8 @@ export type SessionUser = { id: number | string; email: string; name?: string; r
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}))
   if (!res.ok) {
-    const msg = body?.errors?.[0]?.message || body?.message || `Request failed (${res.status})`
+    const msg =
+      body?.errors?.[0]?.message || body?.message || body?.error || `Request failed (${res.status})`
     throw new Error(msg)
   }
   return body as T
@@ -108,15 +109,16 @@ export const api = {
           bodyChars: number
           attachments: number
           attachmentBytes: number
+          savedFiles: number
         }
       }>(r),
     ),
-  mailPreview: (html: string, signatureId: string) =>
+  mailPreview: (html: string, signatureId: string, vars: Record<string, string> = {}) =>
     fetch('/api/mail/preview', {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ html, signatureId }),
+      body: JSON.stringify({ html, signatureId, vars }),
     }).then((r) => json<{ html: string }>(r)),
   mailDisconnect: () =>
     fetch('/api/mail/disconnect', { method: 'POST', credentials: 'include' }).then((r) => json(r)),
@@ -127,10 +129,14 @@ export const api = {
     html: string
     signatureId: string
     files: File[]
+    vars?: Record<string, string>
+    savedFileIds?: number[]
   }) => {
     const form = new FormData()
     for (const k of ['to', 'toName', 'subject', 'html', 'signatureId'] as const)
       form.append(k, input[k])
+    form.append('vars', JSON.stringify(input.vars || {}))
+    for (const id of input.savedFileIds || []) form.append('savedFileIds', String(id))
     for (const f of input.files) form.append('attachments', f)
     const res = await fetch('/api/mail/send', {
       method: 'POST',
@@ -144,6 +150,40 @@ export const api = {
       })
     return out as { id: string }
   },
+  listMailTemplates: () =>
+    fetch('/api/mail/templates', { credentials: 'include' }).then((r) =>
+      json<{ docs: MailTemplate[] }>(r),
+    ),
+  saveMailTemplate: (body: {
+    id?: number
+    name: string
+    subject: string
+    html: string
+    fileIds: number[]
+  }) =>
+    fetch('/api/mail/templates', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then((r) => json<{ id: number }>(r)),
+  deleteMailTemplate: (id: number) =>
+    fetch(`/api/mail/templates?id=${id}`, { method: 'DELETE', credentials: 'include' }).then((r) =>
+      json(r),
+    ),
+  listMailFiles: () =>
+    fetch('/api/mail/files', { credentials: 'include' }).then((r) => json<{ docs: MailFile[] }>(r)),
+  uploadMailFile: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return fetch('/api/mail/files', { method: 'POST', credentials: 'include', body: form }).then(
+      (r) => json<MailFile>(r),
+    )
+  },
+  deleteMailFile: (id: number) =>
+    fetch(`/api/mail/files?id=${id}`, { method: 'DELETE', credentials: 'include' }).then((r) =>
+      json(r),
+    ),
   deleteTracked: (id: string) =>
     fetch(`/tracked/${id}`, { method: 'DELETE', credentials: 'include' }).then((r) => json(r)),
   trackCopy: (template: string, kind: 'rich' | 'html' | 'download') =>
@@ -186,6 +226,15 @@ export function useSession() {
       .catch(() => setUser(null))
   }, [])
   return user
+}
+
+export type MailFile = { id: number; name: string; mime: string; size: number }
+export type MailTemplate = {
+  id: number
+  name: string
+  subject: string
+  html: string
+  file_ids: number[]
 }
 
 export type TrackedEmail = {

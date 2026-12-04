@@ -29,9 +29,14 @@ type Props = {
 
 export function RichEditor({ id, value, onChange, resetKey }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  const latest = useRef(value)
 
   useEffect(() => {
-    if (ref.current) ref.current.innerHTML = ''
+    latest.current = value
+  })
+
+  useEffect(() => {
+    if (ref.current) ref.current.innerHTML = latest.current
   }, [resetKey])
 
   const emit = () => {

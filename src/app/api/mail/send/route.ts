@@ -7,7 +7,9 @@ import {
   ReconnectError,
   BLOCKED_ATTACHMENT,
   type MailAttachment,
+  PLACEHOLDER,
   buildMime,
+  fillPlaceholders,
   gmailSend,
   htmlToText,
   isEmail,
@@ -18,6 +20,15 @@ import {
   unseal,
 } from '@/lib/server/mail'
 import { TRACKING_LIMITS } from '@/lib/server/tracking'
+
+function parseVars(raw: string) {
+  const out: Record<string, string> = {}
+  try {
+    for (const [k, v] of Object.entries(JSON.parse(raw || '{}')))
+      if (typeof v === 'string') out[k.trim().toLowerCase()] = v.slice(0, 300)
+  } catch {}
+  return out
+}
 
 const fail = (error: string, status: number, extra: object = {}) =>
   Response.json({ error, ...extra }, { status })
@@ -30,14 +41,17 @@ export async function POST(req: Request) {
   const field = (k: string) => String(form.get(k) ?? '')
   const to = field('to').trim()
   const toName = field('toName').trim().slice(0, 200)
-  const subject = field('subject').trim().slice(0, 300)
+  const vars = parseVars(field('vars'))
+  const subject = fillPlaceholders(field('subject').trim().slice(0, 300), vars)
   const rawHtml = field('html')
   const signatureId = field('signatureId') ? Number(field('signatureId')) : null
 
   if (!isEmail(to)) return fail('Enter a valid recipient email', 400)
   if (!subject) return fail('Add a subject', 400)
   if (rawHtml.length > MAIL_LIMITS.htmlChars) return fail('Message is too long', 400)
-  const safe = sanitizeHtml(rawHtml)
+  const safe = fillPlaceholders(sanitizeHtml(rawHtml), vars, true)
+  const left = [...new Set([...(subject + safe).matchAll(PLACEHOLDER)].map((m) => m[0]))]
+  if (left.length) return fail(`Fill in ${left.join(', ')} before sending`, 400)
   const text = htmlToText(safe)
   if (!text) return fail('Write a message', 400)
   if (text.length > MAIL_LIMITS.bodyChars)
@@ -50,6 +64,9 @@ export async function POST(req: Request) {
     return fail(`Attach up to ${MAIL_LIMITS.attachments} files`, 400)
   if (files.reduce((n, f) => n + f.size, 0) > MAIL_LIMITS.attachmentBytes)
     return fail(`Attachments must total under ${MAIL_LIMITS.attachmentBytes / 1024 / 1024} MB`, 400)
+  const savedIds = form.getAll('savedFileIds').map(Number).filter(Number.isInteger)
+  if (files.length + savedIds.length > MAIL_LIMITS.attachments)
+    return fail(`Attach up to ${MAIL_LIMITS.attachments} files`, 400)
   const blocked = files.find((f) => BLOCKED_ATTACHMENT.test(f.name))
   if (blocked) return fail(`${blocked.name} is a file type Gmail does not allow`, 400)
   const attachments: MailAttachment[] = await Promise.all(
@@ -61,6 +78,24 @@ export async function POST(req: Request) {
   )
 
   const pool = await getPool()
+  const saved = savedIds.length
+    ? (
+        await pool.query(
+          'select id, name, mime, data from mail_files where user_id = $1 and id = any($2::int[])',
+          [user.id, savedIds],
+        )
+      ).rows
+    : []
+  if (saved.length !== new Set(savedIds).size)
+    return fail('A saved attachment is no longer available', 400)
+  const sendBytes =
+    files.reduce((n, f) => n + f.size, 0) + saved.reduce((n, f) => n + f.data.length, 0)
+  if (sendBytes > MAIL_LIMITS.sendTotalBytes)
+    return fail(`Attachments must total under ${MAIL_LIMITS.sendTotalBytes / 1024 / 1024} MB`, 400)
+  attachments.push(
+    ...saved.map((f) => ({ filename: f.name, type: f.mime, data: f.data as Buffer })),
+  )
+
   const conn = (
     await pool.query('select email, refresh_token from mail_connections where user_id = $1', [
       user.id,

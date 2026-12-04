@@ -37,8 +37,14 @@ export default function PrivacyPage() {
           <strong>Sending email from {SITE_NAME}</strong>, only if you connect Gmail. We request permission to send
           email only, not to read your mail. We store your Gmail address and an encrypted refresh token so we can send
           on your behalf until you disconnect. When you send, your message passes through our server to Gmail and is
-          not stored, and neither are attachments; we keep only the subject and recipient as a tracked email. You can revoke access at any time
+          not stored, and neither are attachments you add to a single email; we keep only the subject and recipient as a tracked email. You can revoke access at any time
           from the compose page or your Google account.
+        </li>
+        <li>
+          <strong>Email templates and saved attachments</strong>, only if you save them while signed in. A template
+          is a name, subject and formatted message you chose to keep, and a saved attachment is a file you upload to
+          reuse, such as a resume. Both are stored on our servers, are visible only to you, and are deleted when you
+          delete them or your account. They are included in your data export.
         </li>
       </ul>
 
