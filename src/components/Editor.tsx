@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { CustomFieldsEditor } from '@/components/CustomFieldsEditor'
 import { ExtrasEditor } from '@/components/ExtrasEditor'
+import { ImportPanel } from '@/components/ImportPanel'
 import { ImageField } from '@/components/ImageField'
 import { InstallGuide } from '@/components/InstallGuide'
 import { SignatureFrame } from '@/components/SignatureFrame'
@@ -164,6 +165,16 @@ export function Editor({ template }: { template: Template }) {
             ← Templates
           </Link>
         </div>
+
+        <ImportPanel
+          onApply={(r) =>
+            setData((d) => ({
+              ...d,
+              fields: { ...d.fields, ...r.fields },
+              socials: r.socials.length ? r.socials : d.socials,
+            }))
+          }
+        />
 
         {FIELD_GROUPS.map((g) => {
           const keys = template.fields.filter((k) => FIELDS[k]?.group === g.id)
