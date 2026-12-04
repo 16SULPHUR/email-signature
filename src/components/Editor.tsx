@@ -155,15 +155,15 @@ export function Editor({ template }: { template: Template }) {
     }
   }
 
-  const onSave = async () => {
-    const name = sigName || `${data.fields.name || 'My'} · ${template.name}`
+  const onSave = async (asNew = false) => {
+    const name = (asNew && sigName ? `${sigName} (copy)` : sigName) || `${data.fields.name || 'My'} · ${template.name}`
     try {
       const { doc } = await api.saveSignature(
         { name, template: template.id, data },
-        savedId || undefined,
+        asNew ? undefined : savedId || undefined,
       )
       setSigName(doc.name)
-      if (!savedId) router.replace(`/templates/${template.id}?sig=${doc.id}`, { scroll: false })
+      if (!savedId || asNew) router.replace(`/templates/${template.id}?sig=${doc.id}`, { scroll: false })
       flash('Saved to your account')
     } catch (e) {
       flash((e as Error).message)
@@ -324,9 +324,16 @@ export function Editor({ template }: { template: Template }) {
 
         <div className="save">
           {user ? (
-            <button type="button" className="btn" onClick={onSave}>
-              {savedId ? 'Update saved' : 'Save to account'}
-            </button>
+            <>
+              <button type="button" className="btn" onClick={() => onSave()}>
+                {savedId ? 'Update saved' : 'Save to account'}
+              </button>
+              {savedId && (
+                <button type="button" className="btn" onClick={() => onSave(true)}>
+                  Save as new
+                </button>
+              )}
+            </>
           ) : user === null ? (
             <p className="hint">
               <Link href="/signup">Sign up</Link> to save signatures.
