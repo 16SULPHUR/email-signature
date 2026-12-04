@@ -82,7 +82,7 @@ function ComposeInner() {
     return [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1].trim().toLowerCase()))]
   }, [subject, html])
   const bulk = mode === 'bulk'
-  const manual = bulk ? names.filter((n) => !columns.includes(n)) : names
+  const manual = bulk ? [] : names
   const previewRow = bulk ? rows[selected] : undefined
   const previewVars = useMemo(
     () => (previewRow ? { ...vars, ...previewRow.vars } : vars),
@@ -524,6 +524,7 @@ function ComposeInner() {
                   sigId={sigId}
                   picked={picked}
                   shared={vars}
+                  variables={names.filter((n) => n !== 'email')}
                   used={{
                     hour: status.usedHour,
                     day: status.usedDay,
