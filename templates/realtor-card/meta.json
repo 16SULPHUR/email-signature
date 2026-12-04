@@ -19,6 +19,8 @@
       "name": "Maya Patel",
       "title": "Licensed Realtor",
       "company": "Harbor & Hill Realty",
+      "email": "maya@harborhill.com",
+      "website": "https://harborhill.com",
       "photoUrl": "/sample/avatar.svg",
       "logoUrl": "/sample/logo.svg",
       "ctaText": "Schedule a viewing",
