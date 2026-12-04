@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react'
 
-import { api } from '@/lib/client/api'
+import { api, type TrackedEmail } from '@/lib/client/api'
 import { parseTable } from '@/lib/client/csv'
 
 export type BulkRow = {
@@ -28,6 +28,7 @@ type Props = {
   sigId: string
   picked: number[]
   shared: Record<string, string>
+  variables: string[]
   used: { hour: number; day: number; perHour: number; perDay: number }
   onUsed: (hour: number, day: number) => void
   onReconnect: () => void
@@ -38,6 +39,83 @@ export function BulkPanel(p: Props) {
   const [note, setNote] = useState('')
   const [running, setRunning] = useState(false)
   const stop = useRef(false)
+  const [past, setPast] = useState<TrackedEmail[]>()
+
+  const columns = [
+    ...new Set(['name', ...p.variables, ...p.rows.flatMap((r) => Object.keys(r.vars))]),
+  ].filter((c) => !EMAIL_COLUMNS.includes(c))
+
+  const blank = (email = '', name = ''): BulkRow => ({
+    email,
+    name,
+    vars: name ? { name } : {},
+    state: 'idle',
+  })
+
+  const setCell = (i: number, col: string, value: string) =>
+    p.setRows((rows) =>
+      rows.map((r, j) => {
+        if (j !== i) return r
+        if (col === 'email') return { ...r, email: value, state: 'idle' }
+        return {
+          ...r,
+          name: col === 'name' ? value : r.name,
+          vars: { ...r.vars, [col]: value },
+          state: 'idle',
+        }
+      }),
+    )
+
+  const pasteGrid = (e: React.ClipboardEvent, row: number, col: number) => {
+    const raw = e.clipboardData.getData('text')
+    if (!/[\t\n]/.test(raw.trim())) return
+    e.preventDefault()
+    const first = raw
+      .split(/\r?\n/, 1)[0]
+      .split(/\t|,/)
+      .map((c) => c.trim().toLowerCase())
+    if (first.some((c) => EMAIL_COLUMNS.includes(c))) return load(raw)
+    const grid = raw
+      .replace(/\r/g, '')
+      .split('\n')
+      .filter((l) => l.trim())
+      .map((l) => l.split('\t'))
+    const keys = ['email', ...columns]
+    p.setRows((rows) => {
+      const next = rows.map((r) => ({ ...r, vars: { ...r.vars } }))
+      grid.forEach((cells, gi) => {
+        const i = row + gi
+        if (i >= MAX_ROWS) return
+        while (next.length <= i) next.push(blank())
+        cells.forEach((v, gj) => {
+          const key = keys[col + gj]
+          if (!key) return
+          const value = v.trim()
+          if (key === 'email') next[i].email = value
+          else {
+            next[i].vars[key] = value
+            if (key === 'name') next[i].name = value
+          }
+          next[i].state = 'idle'
+        })
+      })
+      return next
+    })
+  }
+
+  const showPast = async () => {
+    if (past) return setPast(undefined)
+    const r = await api.listTracked().catch(() => ({ docs: [] as TrackedEmail[] }))
+    const seen = new Set<string>()
+    setPast(
+      r.docs.filter((d) => {
+        const e = (d.recipient_email || '').toLowerCase()
+        if (!e || seen.has(e)) return false
+        seen.add(e)
+        return true
+      }),
+    )
+  }
 
   const load = (raw: string) => {
     const { columns, records } = parseTable(raw)
@@ -131,74 +209,155 @@ export function BulkPanel(p: Props) {
 
   return (
     <div className="field field--wide bulk">
-      <label htmlFor="bulk-text">Recipients</label>
-      <textarea
-        id="bulk-text"
-        className="input bulk__text"
-        rows={5}
-        placeholder={'email,name,company,role\nsam@acme.com,Sam,Acme,Engineer'}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
-      <div className="compose__attach">
-        <button type="button" className="btn" disabled={!text.trim()} onClick={() => load(text)}>
-          Load recipients
-        </button>
-        <label className="btn" htmlFor="bulk-file">
-          Upload CSV
-        </label>
-        <input
-          id="bulk-file"
-          type="file"
-          accept=".csv,.tsv,.txt,text/csv"
-          hidden
-          onChange={async (e) => {
-            const f = e.target.files?.[0]
-            e.target.value = ''
-            if (!f || f.size > 500 * 1024) return setNote('Choose a CSV under 500 KB')
-            const raw = await f.text()
-            setText(raw)
-            load(raw)
-          }}
+      <span className="field__label">Recipients</span>
+      <details className="bulk__import">
+        <summary>Import a CSV</summary>
+        <label htmlFor="bulk-text">CSV or pasted list</label>
+        <textarea
+          id="bulk-text"
+          className="input bulk__text"
+          rows={5}
+          placeholder={'email,name,company,role\nsam@acme.com,Sam,Acme,Engineer'}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
         />
+        <div className="compose__attach">
+          <button type="button" className="btn" disabled={!text.trim()} onClick={() => load(text)}>
+            Load recipients
+          </button>
+          <label className="btn" htmlFor="bulk-file">
+            Upload CSV
+          </label>
+          <input
+            id="bulk-file"
+            type="file"
+            accept=".csv,.tsv,.txt,text/csv"
+            hidden
+            onChange={async (e) => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              if (!f || f.size > 500 * 1024) return setNote('Choose a CSV under 500 KB')
+              const raw = await f.text()
+              setText(raw)
+              load(raw)
+            }}
+          />
+          <span className="hint">
+            Each column becomes a variable, e.g. {'{{company}}'}. Up to {MAX_ROWS} rows.
+          </span>
+        </div>
+      </details>
+      {note && <p className="hint">{note}</p>}
+      <div className="compose__attach">
+        <button
+          type="button"
+          className="btn"
+          disabled={running || p.rows.length >= MAX_ROWS}
+          onClick={() => {
+            p.setRows((rows) => [...rows, blank()])
+            p.onSelect(p.rows.length)
+          }}
+        >
+          + Add recipient
+        </button>
+        <button type="button" className="btn" onClick={showPast}>
+          Past recipients
+        </button>
         <span className="hint">
-          Each column becomes a variable, e.g. {'{{company}}'}. Up to {MAX_ROWS} rows.
+          Type in the table, or paste rows copied from a spreadsheet into any cell.
         </span>
       </div>
-      {note && <p className="hint">{note}</p>}
+      {past && (
+        <ul className="compose__files">
+          {past.length === 0 && <li className="hint">No past recipients yet.</li>}
+          {past.slice(0, 50).map((d) => {
+            const already = p.rows.some(
+              (r) => r.email.toLowerCase() === (d.recipient_email || '').toLowerCase(),
+            )
+            return (
+              <li key={d.id}>
+                {d.recipient_name ? `${d.recipient_name} ` : ''}
+                <span className="hint">{d.recipient_email}</span>
+                <button
+                  type="button"
+                  className="btn btn--text"
+                  disabled={already || p.rows.length >= MAX_ROWS}
+                  onClick={() =>
+                    p.setRows((rows) => [
+                      ...rows,
+                      blank(d.recipient_email!, d.recipient_name || ''),
+                    ])
+                  }
+                >
+                  {already ? 'Added' : 'Add'}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
       {p.rows.length > 0 && (
         <>
-          <ul className="compose__files bulk__rows">
-            {p.rows.map((r, i) => {
-              const issue = problem(r)
-              return (
-                <li key={`${r.email}-${i}`} className={i === p.selected ? 'bulk__row--on' : ''}>
-                  <button type="button" className="btn btn--text" onClick={() => p.onSelect(i)}>
-                    {r.email || '(no email)'}
-                  </button>
-                  <span className="hint">
-                    {r.state === 'sent'
-                      ? 'Sent'
-                      : r.state === 'sending'
-                        ? 'Sending…'
-                        : r.state === 'failed'
-                          ? `Failed: ${r.error}`
-                          : issue || 'Ready'}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn--text"
-                    disabled={running}
-                    onClick={() => p.setRows((rows) => rows.filter((_, j) => j !== i))}
-                  >
-                    Remove
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+          <div className="bulk__scroll">
+            <table className="bulk__table">
+              <thead>
+                <tr>
+                  <th>email</th>
+                  {columns.map((c) => (
+                    <th key={c}>{c}</th>
+                  ))}
+                  <th>status</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {p.rows.map((r, i) => {
+                  const issue = problem(r)
+                  return (
+                    <tr
+                      key={i}
+                      className={i === p.selected ? 'bulk__row--on' : ''}
+                      onFocusCapture={() => p.onSelect(i)}
+                    >
+                      {['email', ...columns].map((c, j) => (
+                        <td key={c}>
+                          <input
+                            className="input"
+                            aria-label={`${c} for row ${i + 1}`}
+                            disabled={running || r.state === 'sent'}
+                            value={c === 'email' ? r.email : r.vars[c] || ''}
+                            onChange={(e) => setCell(i, c, e.target.value)}
+                            onPaste={(e) => pasteGrid(e, i, j)}
+                          />
+                        </td>
+                      ))}
+                      <td className="hint">
+                        {r.state === 'sent'
+                          ? 'Sent'
+                          : r.state === 'sending'
+                            ? 'Sending…'
+                            : r.state === 'failed'
+                              ? `Failed: ${r.error}`
+                              : issue || 'Ready'}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn--text"
+                          disabled={running}
+                          onClick={() => p.setRows((rows) => rows.filter((_, j) => j !== i))}
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
           <p className="hint">
-            Click a recipient to preview their email. You can send {remaining} more right now (
+            Click a row to preview its email. You can send {remaining} more right now (
             {p.used.perHour} an hour, {p.used.perDay} a day).
             {queue.length > remaining &&
               ` ${queue.length - remaining} will wait: come back later and send again to continue.`}

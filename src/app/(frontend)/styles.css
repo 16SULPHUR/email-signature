@@ -2116,3 +2116,37 @@ td.tracker__actions > * {
 .bulk__row--on {
   border-color: var(--accent);
 }
+
+.bulk__scroll {
+  overflow-x: auto;
+  margin-top: 12px;
+}
+
+.bulk__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.bulk__table th {
+  text-align: left;
+  padding: 4px 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bulk__table td {
+  padding: 3px;
+  min-width: 130px;
+}
+
+.bulk__table tr.bulk__row--on td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.bulk__import summary {
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 13px;
+  margin: 4px 0 8px;
+}
