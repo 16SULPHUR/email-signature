@@ -22,6 +22,11 @@ export function SignaturesList({ templates }: { templates: Template[] }) {
     setItems((list) => list?.filter((s) => s.id !== id))
   }
 
+  const duplicate = async (s: SavedSignature) => {
+    const { doc } = await api.saveSignature({ name: `${s.name} (copy)`, template: s.template, data: s.data })
+    setItems((list) => (list ? [doc, ...list] : [doc]))
+  }
+
   return (
     <>
       <PageHead title="Signatures" />
@@ -49,6 +54,9 @@ export function SignaturesList({ templates }: { templates: Template[] }) {
                     {t?.name || s.template} · updated {new Date(s.updatedAt).toLocaleDateString()}
                   </p>
                 </div>
+                <button type="button" className="btn btn--text btn--sm card__action" onClick={() => duplicate(s)}>
+                  Duplicate
+                </button>
                 <button type="button" className="btn btn--text btn--sm card__action" onClick={() => remove(s.id)}>
                   Delete
                 </button>
