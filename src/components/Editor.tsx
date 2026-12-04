@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { CustomFieldsEditor } from '@/components/CustomFieldsEditor'
 import { ExtrasEditor } from '@/components/ExtrasEditor'
 import { ImportPanel } from '@/components/ImportPanel'
+import { HealthCheck } from '@/components/HealthCheck'
 import { ImageField } from '@/components/ImageField'
 import { InstallGuide } from '@/components/InstallGuide'
 import { SignatureFrame } from '@/components/SignatureFrame'
@@ -18,6 +19,7 @@ import { clearDraft, loadDraft, saveDraft } from '@/lib/client/draft'
 import { siteUrl } from '@/lib/site'
 import { FIELD_GROUPS, FIELDS } from '@/lib/signature/fields'
 import { previewData } from '@/lib/signature/preview'
+import { healthChecks } from '@/lib/signature/health'
 import { contrastWarnings } from '@/lib/signature/contrast'
 import { shortVersion } from '@/lib/signature/extras'
 import { renderSignature, resolveStyle } from '@/lib/signature/render'
@@ -115,6 +117,7 @@ export function Editor({ template }: { template: Template }) {
     }
   }
   const style = resolveStyle(template, data)
+  const checks = useMemo(() => healthChecks(data, renderSignature(template, data, siteUrl())), [data, template])
 
   const setField = (key: FieldKey, value: string) =>
     setData((d) => ({ ...d, fields: { ...d.fields, [key]: value } }))
@@ -281,6 +284,8 @@ export function Editor({ template }: { template: Template }) {
             {w}
           </p>
         ))}
+
+        <HealthCheck checks={checks} />
 
         <div className="actions">
           <button type="button" className="btn btn--primary" onClick={onCopy}>
