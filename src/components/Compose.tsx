@@ -2,13 +2,21 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 
 import { RichEditor } from '@/components/RichEditor'
 import { TrackerNotice } from '@/components/TrackerNotice'
-import { api, type SavedSignature, useSession } from '@/lib/client/api'
+import {
+  api,
+  type MailFile,
+  type MailTemplate,
+  type SavedSignature,
+  useSession,
+} from '@/lib/client/api'
 
 type Status = Awaited<ReturnType<typeof api.mailStatus>>
+
+const PLACEHOLDER = /\{\{\s*([a-zA-Z][\w ]{0,30}?)\s*\}\}/g
 
 const NOTES: Record<string, string> = {
   connected: 'Gmail connected.',
@@ -32,6 +40,12 @@ function ComposeInner() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<string>()
+  const [templates, setTemplates] = useState<MailTemplate[]>([])
+  const [library, setLibrary] = useState<MailFile[]>([])
+  const [tplId, setTplId] = useState('')
+  const [tplName, setTplName] = useState('')
+  const [picked, setPicked] = useState<number[]>([])
+  const [vars, setVars] = useState<Record<string, string>>({})
   const [sent, setSent] = useState<{ id: string; to: string }>()
 
   useEffect(() => {
@@ -48,18 +62,31 @@ function ComposeInner() {
         if (r.docs[0]) setSigId(String(r.docs[0].id))
       })
       .catch(() => {})
+    api
+      .listMailTemplates()
+      .then((r) => setTemplates(r.docs))
+      .catch(() => {})
+    api
+      .listMailFiles()
+      .then((r) => setLibrary(r.docs))
+      .catch(() => {})
   }, [user, router])
+
+  const names = useMemo(() => {
+    const text = `${subject} ${html.replace(/<[^>]+>/g, ' ')}`
+    return [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1].trim().toLowerCase()))]
+  }, [subject, html])
 
   useEffect(() => {
     if (!status?.email) return
     const timer = setTimeout(() => {
       api
-        .mailPreview(html, sigId)
+        .mailPreview(html, sigId, vars)
         .then((r) => setPreview(r.html))
         .catch(() => {})
     }, 350)
     return () => clearTimeout(timer)
-  }, [status?.email, html, sigId])
+  }, [status?.email, html, sigId, vars])
 
   if (!user) return null
 
@@ -70,7 +97,16 @@ function ComposeInner() {
     setBusy(true)
     setError('')
     try {
-      const { id } = await api.mailSend({ to, toName, subject, html, signatureId: sigId, files })
+      const { id } = await api.mailSend({
+        to,
+        toName,
+        subject,
+        html,
+        signatureId: sigId,
+        files,
+        vars,
+        savedFileIds: picked,
+      })
       setSent({ id, to })
     } catch (err) {
       setError((err as Error).message)
@@ -99,6 +135,58 @@ function ComposeInner() {
       return setError(`Attachments must total under ${attachmentBytes / 1024 / 1024} MB`)
     setError('')
     setFiles(next)
+  }
+
+  const applyTemplate = (id: string) => {
+    setTplId(id)
+    const t = templates.find((x) => String(x.id) === id)
+    if (!t) return setTplName('')
+    setTplName(t.name)
+    setSubject(t.subject)
+    setHtml(t.html)
+    setPicked(t.file_ids.filter((f) => library.some((l) => l.id === f)))
+    setEditorKey((k) => k + 1)
+  }
+
+  const saveTemplate = async (asNew: boolean) => {
+    setError('')
+    try {
+      const body = { name: tplName, subject, html, fileIds: picked }
+      const { id } = await api.saveMailTemplate(
+        asNew || !tplId ? body : { ...body, id: Number(tplId) },
+      )
+      const r = await api.listMailTemplates()
+      setTemplates(r.docs)
+      setTplId(String(id))
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
+  const removeTemplate = async () => {
+    await api.deleteMailTemplate(Number(tplId))
+    setTemplates(templates.filter((t) => String(t.id) !== tplId))
+    setTplId('')
+    setTplName('')
+  }
+
+  const addToLibrary = async (list: FileList | null) => {
+    const f = list?.[0]
+    if (!f) return
+    setError('')
+    try {
+      const doc = await api.uploadMailFile(f)
+      setLibrary([doc, ...library])
+      setPicked([...picked, doc.id])
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
+  const removeFromLibrary = async (id: number) => {
+    await api.deleteMailFile(id)
+    setLibrary(library.filter((f) => f.id !== id))
+    setPicked(picked.filter((p) => p !== id))
   }
 
   const disconnect = async () => {
@@ -181,6 +269,67 @@ function ComposeInner() {
               </button>
             </p>
             <div className="fields">
+              <div className="field field--wide">
+                <label htmlFor="cp-tpl">Template</label>
+                <select
+                  id="cp-tpl"
+                  className="input"
+                  value={tplId}
+                  onChange={(e) => applyTemplate(e.target.value)}
+                >
+                  <option value="">No template</option>
+                  {templates.map((t) => (
+                    <option key={t.id} value={String(t.id)}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+                <div className="compose__attach">
+                  <input
+                    className="input"
+                    aria-label="Template name"
+                    placeholder="Template name"
+                    maxLength={120}
+                    value={tplName}
+                    onChange={(e) => setTplName(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!tplName.trim()}
+                    onClick={() => saveTemplate(false)}
+                  >
+                    {tplId ? 'Update template' : 'Save as template'}
+                  </button>
+                  {tplId && (
+                    <>
+                      <button type="button" className="btn" onClick={() => saveTemplate(true)}>
+                        Save as new
+                      </button>
+                      <button type="button" className="btn btn--text" onClick={removeTemplate}>
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </div>
+                <p className="hint">
+                  Saves the subject, formatted message and ticked attachments. Use placeholders like{' '}
+                  {'{{company}}'} or {'{{role}}'} and fill them in for each email.
+                </p>
+              </div>
+              {names.length > 0 &&
+                names.map((n) => (
+                  <div className="field" key={n}>
+                    <label htmlFor={`cp-var-${n}`}>{n}</label>
+                    <input
+                      id={`cp-var-${n}`}
+                      className="input"
+                      maxLength={300}
+                      value={vars[n] || ''}
+                      onChange={(e) => setVars({ ...vars, [n]: e.target.value })}
+                    />
+                  </div>
+                ))}
               <div className="field">
                 <label htmlFor="cp-to">To</label>
                 <input
@@ -222,7 +371,57 @@ function ComposeInner() {
                 <RichEditor id="cp-body" value={html} onChange={setHtml} resetKey={editorKey} />
               </div>
               <div className="field field--wide">
-                <span className="field__label">Attachments</span>
+                <span className="field__label">Saved attachments</span>
+                {library.length > 0 && (
+                  <ul className="compose__files">
+                    {library.map((f) => (
+                      <li key={f.id}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={picked.includes(f.id)}
+                            onChange={(e) =>
+                              setPicked(
+                                e.target.checked
+                                  ? [...picked, f.id]
+                                  : picked.filter((p) => p !== f.id),
+                              )
+                            }
+                          />{' '}
+                          {f.name}
+                        </label>{' '}
+                        <span className="hint">{Math.max(1, Math.round(f.size / 1024))} KB</span>
+                        <button
+                          type="button"
+                          className="btn btn--text"
+                          onClick={() => removeFromLibrary(f.id)}
+                        >
+                          Delete
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="compose__attach">
+                  <label className="btn" htmlFor="cp-lib">
+                    + Save a file (resume, portfolio)
+                  </label>
+                  <input
+                    id="cp-lib"
+                    type="file"
+                    hidden
+                    onChange={(e) => {
+                      addToLibrary(e.target.files)
+                      e.target.value = ''
+                    }}
+                  />
+                  <span className="hint">
+                    Kept on your account, up to {status.limits.savedFiles} files, 2 MB each
+                  </span>
+                </div>
+              </div>
+              <div className="field field--wide">
+                <span className="field__label">Attachments for this email only</span>
                 <div className="compose__attach">
                   <label className="btn" htmlFor="cp-files">
                     + Attach files
@@ -286,7 +485,7 @@ function ComposeInner() {
               A tracking pixel is added automatically. Limits: {status.limits.perHour} emails an
               hour, {status.limits.perDay} a day. The recipient, subject and message are sent
               through Gmail; we keep the subject, recipient and open history, not the message body
-              or attachments.
+              of sent emails. Templates and saved files stay on your account until you delete them.
             </p>
             {error && <p className="error">{error}</p>}
             <div className="tracker__actions">

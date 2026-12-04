@@ -7,6 +7,22 @@ export const MAIL_LIMITS = {
   htmlChars: 100000,
   attachments: 5,
   attachmentBytes: 4 * 1024 * 1024,
+  savedFileBytes: 2 * 1024 * 1024,
+  savedFiles: 5,
+  savedTotalBytes: 8 * 1024 * 1024,
+  sendTotalBytes: 10 * 1024 * 1024,
+  templates: 20,
+  storeBytes: Number(process.env.MAIL_FILE_STORE_LIMIT_MB || 100) * 1024 * 1024,
+}
+
+export const PLACEHOLDER = /\{\{\s*([a-zA-Z][\w ]{0,30}?)\s*\}\}/g
+
+export function fillPlaceholders(text: string, vars: Record<string, string>, escape = false) {
+  return text.replace(PLACEHOLDER, (m, name: string) => {
+    const v = vars[name.trim().toLowerCase()]
+    if (v === undefined || v === '') return m
+    return escape ? esc(v) : v
+  })
 }
 
 export const BLOCKED_ATTACHMENT =
@@ -197,8 +213,9 @@ export async function gmailSend(refreshToken: string, mime: string) {
   throw new Error(err.message ? `Gmail: ${err.message}` : 'Gmail could not send this email')
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-
+function esc(s: string) {
+  return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+}
 const ALLOWED = new Set([
   'p',
   'div',
