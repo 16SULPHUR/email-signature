@@ -100,6 +100,33 @@ export function TrackerDetail({ id }: { id: string }) {
         </div>
       </div>
 
+      {detail.body_html && (
+        <>
+          <h2 className="tracker__heading">Message sent</h2>
+          <div className="panel compose__preview">
+            <p className="hint">
+              To {to} · {detail.subject}
+              {detail.sent_at ? ` · sent ${new Date(detail.sent_at).toLocaleString()}` : ''}
+            </p>
+            <iframe
+              title="Sent message"
+              sandbox=""
+              srcDoc={`<body style="margin:20px;background:#fff">${detail.body_html}</body>`}
+              className="compose__frame"
+            />
+            {!!detail.attachments?.length && (
+              <ul className="compose__files">
+                {detail.attachments.map((a, i) => (
+                  <li key={i}>
+                    {a.name} <span className="hint">{Math.max(1, Math.round(a.size / 1024))} KB</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+
       <h2 className="tracker__heading">Opens log</h2>
       {detail.opens.length === 0 ? (
         <p className="empty">No opens recorded yet. This page refreshes on its own.</p>

@@ -151,6 +151,13 @@ export async function POST(req: Request) {
     }
     return fail((e as Error).message, 502)
   }
-  await pool.query('update tracked_emails set sent_at = now() where id = $1', [id])
+  await pool.query(
+    'update tracked_emails set sent_at = now(), body_html = $2, attachments = $3 where id = $1',
+    [
+      id,
+      `${wrapBody(safe)}${signature ? `<br>${signature}` : ''}`,
+      JSON.stringify(attachments.map((a) => ({ name: a.filename, size: a.data.length }))),
+    ],
+  )
   return Response.json({ id })
 }

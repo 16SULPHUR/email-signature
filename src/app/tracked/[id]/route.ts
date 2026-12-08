@@ -15,7 +15,8 @@ export async function GET(_req: Request, { params }: Ctx) {
   const ctx = await owned(id)
   if (ctx.error) return ctx.error
   const { rows } = await ctx.pool.query(
-    `select id, subject, recipient_name, recipient_email, open_count, first_opened_at, last_opened_at, created_at
+    `select id, subject, recipient_name, recipient_email, open_count, first_opened_at, last_opened_at, created_at,
+       sent_at, body_html, attachments
      from tracked_emails where id = $1 and user_id = $2`,
     [id, ctx.user.id],
   )

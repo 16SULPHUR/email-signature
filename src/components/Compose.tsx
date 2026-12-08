@@ -510,8 +510,9 @@ function ComposeInner() {
             <p className="hint">
               A tracking pixel is added automatically. Limits: {status.limits.perHour} emails an
               hour, {status.limits.perDay} a day. The recipient, subject and message are sent
-              through Gmail; we keep the subject, recipient and open history, not the message body
-              of sent emails. Templates and saved files stay on your account until you delete them.
+              through Gmail; we keep a copy of each sent email (recipient, subject, message and
+              attachment names) with its open history so you can see it later. Templates and saved
+              files stay on your account until you delete them.
             </p>
             {error && <p className="error">{error}</p>}
             <div className="tracker__actions">
