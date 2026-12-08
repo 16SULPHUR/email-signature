@@ -178,16 +178,30 @@ export function ExtrasEditor({ data, onField, onExtras, onError }: Props) {
       <div className="field field--wide">
         <label className="check">
           <input type="checkbox" checked={!!extras.utm} onChange={(e) => onExtras({ utm: e.target.checked })} />
-          Add UTM tags to my website and button links
+          Add UTM tracking to every external link (website, button, banner, socials)
         </label>
         {extras.utm && (
-          <input
-            className="input"
-            aria-label="Campaign name"
-            placeholder="Campaign name (default: signature)"
-            value={extras.utmCampaign || ''}
-            onChange={(e) => onExtras({ utmCampaign: e.target.value })}
-          />
+          <div className="utm-grid">
+            {(
+              [
+                ['utmSource', 'utm_source', 'email-signature'],
+                ['utmMedium', 'utm_medium', 'email'],
+                ['utmCampaign', 'utm_campaign', 'signature'],
+                ['utmContent', 'utm_content', 'per link (website, cta, linkedin…)'],
+                ['utmTerm', 'utm_term', 'optional'],
+              ] as const
+            ).map(([key, label, ph]) => (
+              <label key={key} className="field">
+                <span className="field__label">{label}</span>
+                <input
+                  className="input"
+                  placeholder={ph}
+                  value={extras[key] || ''}
+                  onChange={(e) => onExtras({ [key]: e.target.value })}
+                />
+              </label>
+            ))}
+          </div>
         )}
       </div>
     </div>

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useMemo, useState } from 'react'
 
 import { BulkPanel, type BulkRow } from '@/components/BulkPanel'
+import { Dialog } from '@/components/Dialog'
 import { RichEditor } from '@/components/RichEditor'
 import { TrackerNotice } from '@/components/TrackerNotice'
 import {
@@ -45,6 +46,8 @@ function ComposeInner() {
   const [library, setLibrary] = useState<MailFile[]>([])
   const [tplId, setTplId] = useState('')
   const [tplName, setTplName] = useState('')
+  const [tplOpen, setTplOpen] = useState(false)
+  const [filesOpen, setFilesOpen] = useState(false)
   const [picked, setPicked] = useState<number[]>([])
   const [vars, setVars] = useState<Record<string, string>>({})
   const [mode, setMode] = useState<'single' | 'bulk'>('single')
@@ -323,37 +326,10 @@ function ComposeInner() {
                   ))}
                 </select>
                 <div className="compose__attach">
-                  <input
-                    className="input"
-                    aria-label="Template name"
-                    placeholder="Template name"
-                    maxLength={120}
-                    value={tplName}
-                    onChange={(e) => setTplName(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={!tplName.trim()}
-                    onClick={() => saveTemplate(false)}
-                  >
-                    {tplId ? 'Update template' : 'Save as template'}
+                  <button type="button" className="btn" onClick={() => setTplOpen(true)}>
+                    {tplId ? 'Update or delete template' : 'Save as template'}
                   </button>
-                  {tplId && (
-                    <>
-                      <button type="button" className="btn" onClick={() => saveTemplate(true)}>
-                        Save as new
-                      </button>
-                      <button type="button" className="btn btn--text" onClick={removeTemplate}>
-                        Delete
-                      </button>
-                    </>
-                  )}
                 </div>
-                <p className="hint">
-                  Saves the subject, formatted message and ticked attachments. Use placeholders like{' '}
-                  {'{{company}}'} or {'{{role}}'} and fill them in for each email.
-                </p>
               </div>
               {manual.length > 0 &&
                 manual.map((n) => (
@@ -420,52 +396,14 @@ function ComposeInner() {
               </div>
               <div className="field field--wide">
                 <span className="field__label">Saved attachments</span>
-                {library.length > 0 && (
-                  <ul className="compose__files">
-                    {library.map((f) => (
-                      <li key={f.id}>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={picked.includes(f.id)}
-                            onChange={(e) =>
-                              setPicked(
-                                e.target.checked
-                                  ? [...picked, f.id]
-                                  : picked.filter((p) => p !== f.id),
-                              )
-                            }
-                          />{' '}
-                          {f.name}
-                        </label>{' '}
-                        <span className="hint">{Math.max(1, Math.round(f.size / 1024))} KB</span>
-                        <button
-                          type="button"
-                          className="btn btn--text"
-                          onClick={() => removeFromLibrary(f.id)}
-                        >
-                          Delete
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
                 <div className="compose__attach">
-                  <label className="btn" htmlFor="cp-lib">
-                    + Save a file (resume, portfolio)
-                  </label>
-                  <input
-                    id="cp-lib"
-                    type="file"
-                    hidden
-                    onChange={(e) => {
-                      addToLibrary(e.target.files)
-                      e.target.value = ''
-                    }}
-                  />
-                  <span className="hint">
-                    Kept on your account, up to {status.limits.savedFiles} files, 2 MB each
+                  <span>
+                    <strong>{picked.filter((id) => library.some((f) => f.id === id)).length}</strong> of{' '}
+                    {library.length} attached
                   </span>
+                  <button type="button" className="btn" onClick={() => setFilesOpen(true)}>
+                    Manage files
+                  </button>
                 </div>
               </div>
               {!bulk && (
@@ -590,6 +528,101 @@ function ComposeInner() {
           </aside>
         </div>
       )}
+
+            <Dialog open={tplOpen} onClose={() => setTplOpen(false)} title="Message template">
+                <div className="dialog__row">
+                  <input
+                    className="input"
+                    aria-label="Template name"
+                    placeholder="Template name"
+                    maxLength={120}
+                    value={tplName}
+                    onChange={(e) => setTplName(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!tplName.trim()}
+                    onClick={() => saveTemplate(false)}
+                  >
+                    {tplId ? 'Update template' : 'Save as template'}
+                  </button>
+                  {tplId && (
+                    <>
+                      <button type="button" className="btn" onClick={() => saveTemplate(true)}>
+                        Save as new
+                      </button>
+                      <button type="button" className="btn btn--text" onClick={removeTemplate}>
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </div>
+                <p className="hint">
+                  Saves the subject, formatted message and ticked attachments. Use placeholders like{' '}
+                  {'{{company}}'} or {'{{role}}'} and fill them in for each email.
+                </p>
+      </Dialog>
+      <Dialog open={filesOpen} onClose={() => setFilesOpen(false)} title="Saved attachments">
+        {library.length > 0 ? (
+          <div className="tracker__tablewrap">
+            <table className="tracker__table">
+              <thead>
+                <tr>
+                  <th>Attach</th>
+                  <th>File</th>
+                  <th>Size</th>
+                  <th aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody>
+                {library.map((f) => (
+                  <tr key={f.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`Attach ${f.name}`}
+                        checked={picked.includes(f.id)}
+                        onChange={(e) =>
+                          setPicked(
+                            e.target.checked ? [...picked, f.id] : picked.filter((p) => p !== f.id),
+                          )
+                        }
+                      />
+                    </td>
+                    <td>{f.name}</td>
+                    <td>{Math.max(1, Math.round(f.size / 1024))} KB</td>
+                    <td className="tracker__actions">
+                      <button type="button" className="btn btn--text btn--sm" onClick={() => removeFromLibrary(f.id)}>
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="hint">No saved files yet.</p>
+        )}
+        <div className="dialog__row">
+          <label className="btn" htmlFor="cp-lib">
+            + Save a file (resume, portfolio)
+          </label>
+          <input
+            id="cp-lib"
+            type="file"
+            hidden
+            onChange={(e) => {
+              addToLibrary(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          <span className="hint">
+            Kept on your account, up to {status?.limits.savedFiles} files, 2 MB each
+          </span>
+        </div>
+      </Dialog>
 
       <TrackerNotice />
     </div>

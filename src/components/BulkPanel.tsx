@@ -5,6 +5,8 @@ import { useRef, useState } from 'react'
 import { api, type TrackedEmail } from '@/lib/client/api'
 import { parseTable } from '@/lib/client/csv'
 
+import { Dialog } from './Dialog'
+
 export type BulkRow = {
   email: string
   name: string
@@ -40,6 +42,7 @@ export function BulkPanel(p: Props) {
   const [running, setRunning] = useState(false)
   const stop = useRef(false)
   const [past, setPast] = useState<TrackedEmail[]>()
+  const [editing, setEditing] = useState(false)
 
   const columns = [
     ...new Set(['name', ...p.variables, ...p.rows.flatMap((r) => Object.keys(r.vars))]),
@@ -210,6 +213,18 @@ export function BulkPanel(p: Props) {
   return (
     <div className="field field--wide bulk">
       <span className="field__label">Recipients</span>
+      <div className="bulk__summary">
+        <strong>{p.rows.length}</strong> recipient{p.rows.length === 1 ? '' : 's'}
+        <span className="hint">
+          {p.rows.filter((r) => r.state !== 'sent' && !problem(r)).length} ready
+          {counts.sent > 0 && ` · ${counts.sent} sent`}
+          {counts.failed > 0 && ` · ${counts.failed} failed`}
+        </span>
+        <button type="button" className="btn btn--primary" onClick={() => setEditing(true)}>
+          {p.rows.length ? 'Edit recipients' : 'Add recipients'}
+        </button>
+      </div>
+      <Dialog open={editing} onClose={() => setEditing(false)} title="Recipients" wide>
       <details className="bulk__import">
         <summary>Import a CSV</summary>
         <label htmlFor="bulk-text">CSV or pasted list</label>
@@ -356,8 +371,13 @@ export function BulkPanel(p: Props) {
               </tbody>
             </table>
           </div>
+          </>
+      )}
+      </Dialog>
+      {p.rows.length > 0 && (
+        <>
           <p className="hint">
-            Click a row to preview its email. You can send {remaining} more right now (
+            The preview shows the row you last edited. You can send {remaining} more right now (
             {p.used.perHour} an hour, {p.used.perDay} a day).
             {queue.length > remaining &&
               ` ${queue.length - remaining} will wait: come back later and send again to continue.`}

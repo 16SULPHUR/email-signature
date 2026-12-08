@@ -35,13 +35,19 @@ export const MEETING_PROVIDERS = [
   { id: 'cal', label: 'Cal.com', base: 'https://cal.com/' },
 ] as const
 
-export function addUtm(url: string, extras: Extras | undefined) {
+export function addUtm(url: string, extras: Extras | undefined, content?: string) {
   if (!extras?.utm || !/^https?:\/\//i.test(url)) return url
   try {
     const u = new URL(url)
-    u.searchParams.set('utm_source', 'email-signature')
-    u.searchParams.set('utm_medium', 'email')
-    u.searchParams.set('utm_campaign', extras.utmCampaign?.trim() || 'signature')
+    const set = (k: string, v: string | undefined) => {
+      const t = v?.trim()
+      if (t) u.searchParams.set(k, t)
+    }
+    set('utm_source', extras.utmSource || 'email-signature')
+    set('utm_medium', extras.utmMedium || 'email')
+    set('utm_campaign', extras.utmCampaign || 'signature')
+    set('utm_content', extras.utmContent || content)
+    set('utm_term', extras.utmTerm)
     return u.toString()
   } catch {
     return url
@@ -164,7 +170,7 @@ export function shortVersion(data: SignatureData): SignatureData {
   return {
     fields,
     socials: [],
-    extras: data.extras?.utm ? { utm: true, utmCampaign: data.extras.utmCampaign } : {},
+    extras: data.extras?.utm ? { ...data.extras, bannerUrl: undefined, bannerLink: undefined, handwritingUrl: undefined, vcard: undefined, qr: undefined, qrLink: undefined } : {},
     style: data.style,
   }
 }
