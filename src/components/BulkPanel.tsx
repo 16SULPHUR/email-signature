@@ -15,6 +15,12 @@ export type BulkRow = {
   error?: string
 }
 
+export function mergeVars(shared: Record<string, string>, row: Record<string, string>) {
+  const out = { ...shared }
+  for (const [k, v] of Object.entries(row)) if (v.trim()) out[k] = v
+  return out
+}
+
 const EMAIL = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/
 const EMAIL_COLUMNS = ['email', 'e-mail', 'email address', 'recipient', 'to']
 const MAX_ROWS = 100
@@ -46,7 +52,7 @@ export function BulkPanel(p: Props) {
 
   const columns = [
     ...new Set(['name', ...p.variables, ...p.rows.flatMap((r) => Object.keys(r.vars))]),
-  ].filter((c) => !EMAIL_COLUMNS.includes(c))
+  ].filter((c) => !EMAIL_COLUMNS.includes(c) && !p.shared[c]?.trim())
 
   const blank = (email = '', name = ''): BulkRow => ({
     email,
@@ -140,7 +146,7 @@ export function BulkPanel(p: Props) {
   }
 
   const missing = (row: BulkRow) => {
-    const vars = { ...p.shared, ...row.vars }
+    const vars = mergeVars(p.shared, row.vars)
     const names = new Set(
       [...`${p.subject} ${p.html.replace(/<[^>]+>/g, ' ')}`.matchAll(PLACEHOLDER)].map((m) =>
         m[1].trim().toLowerCase(),
@@ -183,7 +189,7 @@ export function BulkPanel(p: Props) {
           html: p.html,
           signatureId: p.sigId,
           files: [],
-          vars: { ...p.shared, ...row.vars },
+          vars: mergeVars(p.shared, row.vars),
           savedFileIds: p.picked,
         })
         patch(i, { state: 'sent' })
@@ -225,154 +231,159 @@ export function BulkPanel(p: Props) {
         </button>
       </div>
       <Dialog open={editing} onClose={() => setEditing(false)} title="Recipients" wide>
-      <details className="bulk__import">
-        <summary>Import a CSV</summary>
-        <label htmlFor="bulk-text">CSV or pasted list</label>
-        <textarea
-          id="bulk-text"
-          className="input bulk__text"
-          rows={5}
-          placeholder={'email,name,company,role\nsam@acme.com,Sam,Acme,Engineer'}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <div className="compose__attach">
-          <button type="button" className="btn" disabled={!text.trim()} onClick={() => load(text)}>
-            Load recipients
-          </button>
-          <label className="btn" htmlFor="bulk-file">
-            Upload CSV
-          </label>
-          <input
-            id="bulk-file"
-            type="file"
-            accept=".csv,.tsv,.txt,text/csv"
-            hidden
-            onChange={async (e) => {
-              const f = e.target.files?.[0]
-              e.target.value = ''
-              if (!f || f.size > 500 * 1024) return setNote('Choose a CSV under 500 KB')
-              const raw = await f.text()
-              setText(raw)
-              load(raw)
-            }}
+        <details className="bulk__import">
+          <summary>Import a CSV</summary>
+          <label htmlFor="bulk-text">CSV or pasted list</label>
+          <textarea
+            id="bulk-text"
+            className="input bulk__text"
+            rows={5}
+            placeholder={'email,name,company,role\nsam@acme.com,Sam,Acme,Engineer'}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
           />
+          <div className="compose__attach">
+            <button
+              type="button"
+              className="btn"
+              disabled={!text.trim()}
+              onClick={() => load(text)}
+            >
+              Load recipients
+            </button>
+            <label className="btn" htmlFor="bulk-file">
+              Upload CSV
+            </label>
+            <input
+              id="bulk-file"
+              type="file"
+              accept=".csv,.tsv,.txt,text/csv"
+              hidden
+              onChange={async (e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (!f || f.size > 500 * 1024) return setNote('Choose a CSV under 500 KB')
+                const raw = await f.text()
+                setText(raw)
+                load(raw)
+              }}
+            />
+            <span className="hint">
+              Each column becomes a variable, e.g. {'{{company}}'}. Up to {MAX_ROWS} rows.
+            </span>
+          </div>
+        </details>
+        {note && <p className="hint">{note}</p>}
+        <div className="compose__attach">
+          <button
+            type="button"
+            className="btn"
+            disabled={running || p.rows.length >= MAX_ROWS}
+            onClick={() => {
+              p.setRows((rows) => [...rows, blank()])
+              p.onSelect(p.rows.length)
+            }}
+          >
+            + Add recipient
+          </button>
+          <button type="button" className="btn" onClick={showPast}>
+            Past recipients
+          </button>
           <span className="hint">
-            Each column becomes a variable, e.g. {'{{company}}'}. Up to {MAX_ROWS} rows.
+            Type in the table, or paste rows copied from a spreadsheet into any cell.
           </span>
         </div>
-      </details>
-      {note && <p className="hint">{note}</p>}
-      <div className="compose__attach">
-        <button
-          type="button"
-          className="btn"
-          disabled={running || p.rows.length >= MAX_ROWS}
-          onClick={() => {
-            p.setRows((rows) => [...rows, blank()])
-            p.onSelect(p.rows.length)
-          }}
-        >
-          + Add recipient
-        </button>
-        <button type="button" className="btn" onClick={showPast}>
-          Past recipients
-        </button>
-        <span className="hint">
-          Type in the table, or paste rows copied from a spreadsheet into any cell.
-        </span>
-      </div>
-      {past && (
-        <ul className="compose__files">
-          {past.length === 0 && <li className="hint">No past recipients yet.</li>}
-          {past.slice(0, 50).map((d) => {
-            const already = p.rows.some(
-              (r) => r.email.toLowerCase() === (d.recipient_email || '').toLowerCase(),
-            )
-            return (
-              <li key={d.id}>
-                {d.recipient_name ? `${d.recipient_name} ` : ''}
-                <span className="hint">{d.recipient_email}</span>
-                <button
-                  type="button"
-                  className="btn btn--text"
-                  disabled={already || p.rows.length >= MAX_ROWS}
-                  onClick={() =>
-                    p.setRows((rows) => [
-                      ...rows,
-                      blank(d.recipient_email!, d.recipient_name || ''),
-                    ])
-                  }
-                >
-                  {already ? 'Added' : 'Add'}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      {p.rows.length > 0 && (
-        <>
-          <div className="bulk__scroll">
-            <table className="bulk__table">
-              <thead>
-                <tr>
-                  <th>email</th>
-                  {columns.map((c) => (
-                    <th key={c}>{c}</th>
-                  ))}
-                  <th>status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {p.rows.map((r, i) => {
-                  const issue = problem(r)
-                  return (
-                    <tr
-                      key={i}
-                      className={i === p.selected ? 'bulk__row--on' : ''}
-                      onFocusCapture={() => p.onSelect(i)}
-                    >
-                      {['email', ...columns].map((c, j) => (
-                        <td key={c}>
-                          <input
-                            className="input"
-                            aria-label={`${c} for row ${i + 1}`}
-                            disabled={running || r.state === 'sent'}
-                            value={c === 'email' ? r.email : r.vars[c] || ''}
-                            onChange={(e) => setCell(i, c, e.target.value)}
-                            onPaste={(e) => pasteGrid(e, i, j)}
-                          />
+        {past && (
+          <ul className="compose__files">
+            {past.length === 0 && <li className="hint">No past recipients yet.</li>}
+            {past.slice(0, 50).map((d) => {
+              const already = p.rows.some(
+                (r) => r.email.toLowerCase() === (d.recipient_email || '').toLowerCase(),
+              )
+              return (
+                <li key={d.id}>
+                  {d.recipient_name ? `${d.recipient_name} ` : ''}
+                  <span className="hint">{d.recipient_email}</span>
+                  <button
+                    type="button"
+                    className="btn btn--text"
+                    disabled={already || p.rows.length >= MAX_ROWS}
+                    onClick={() =>
+                      p.setRows((rows) => [
+                        ...rows,
+                        blank(d.recipient_email!, d.recipient_name || ''),
+                      ])
+                    }
+                  >
+                    {already ? 'Added' : 'Add'}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {p.rows.length > 0 && (
+          <>
+            <div className="bulk__scroll">
+              <table className="bulk__table">
+                <thead>
+                  <tr>
+                    <th>email</th>
+                    {columns.map((c) => (
+                      <th key={c}>{c}</th>
+                    ))}
+                    <th>status</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {p.rows.map((r, i) => {
+                    const issue = problem(r)
+                    return (
+                      <tr
+                        key={i}
+                        className={i === p.selected ? 'bulk__row--on' : ''}
+                        onFocusCapture={() => p.onSelect(i)}
+                      >
+                        {['email', ...columns].map((c, j) => (
+                          <td key={c}>
+                            <input
+                              className="input"
+                              aria-label={`${c} for row ${i + 1}`}
+                              disabled={running || r.state === 'sent'}
+                              value={c === 'email' ? r.email : r.vars[c] || ''}
+                              onChange={(e) => setCell(i, c, e.target.value)}
+                              onPaste={(e) => pasteGrid(e, i, j)}
+                            />
+                          </td>
+                        ))}
+                        <td className="hint">
+                          {r.state === 'sent'
+                            ? 'Sent'
+                            : r.state === 'sending'
+                              ? 'Sending…'
+                              : r.state === 'failed'
+                                ? `Failed: ${r.error}`
+                                : issue || 'Ready'}
                         </td>
-                      ))}
-                      <td className="hint">
-                        {r.state === 'sent'
-                          ? 'Sent'
-                          : r.state === 'sending'
-                            ? 'Sending…'
-                            : r.state === 'failed'
-                              ? `Failed: ${r.error}`
-                              : issue || 'Ready'}
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn btn--text"
-                          disabled={running}
-                          onClick={() => p.setRows((rows) => rows.filter((_, j) => j !== i))}
-                        >
-                          Remove
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn--text"
+                            disabled={running}
+                            onClick={() => p.setRows((rows) => rows.filter((_, j) => j !== i))}
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
           </>
-      )}
+        )}
       </Dialog>
       {p.rows.length > 0 && (
         <>

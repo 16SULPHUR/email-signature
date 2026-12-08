@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useMemo, useState } from 'react'
 
-import { BulkPanel, type BulkRow } from '@/components/BulkPanel'
+import { BulkPanel, type BulkRow, mergeVars } from '@/components/BulkPanel'
 import { Dialog } from '@/components/Dialog'
 import { RichEditor } from '@/components/RichEditor'
 import { TrackerNotice } from '@/components/TrackerNotice'
@@ -85,10 +85,9 @@ function ComposeInner() {
     return [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1].trim().toLowerCase()))]
   }, [subject, html])
   const bulk = mode === 'bulk'
-  const manual = bulk ? [] : names
   const previewRow = bulk ? rows[selected] : undefined
   const previewVars = useMemo(
-    () => (previewRow ? { ...vars, ...previewRow.vars } : vars),
+    () => (previewRow ? mergeVars(vars, previewRow.vars) : vars),
     [vars, previewRow],
   )
   const pickerVars = useMemo(
@@ -331,10 +330,19 @@ function ComposeInner() {
                   </button>
                 </div>
               </div>
-              {manual.length > 0 &&
-                manual.map((n) => (
+              {bulk && names.length > 0 && (
+                <p className="field field--wide hint">
+                  Common values: fill one in to use it for every recipient and it leaves the table.
+                  Leave it blank to fill it per row.
+                </p>
+              )}
+              {names.length > 0 &&
+                names.map((n) => (
                   <div className="field" key={n}>
-                    <label htmlFor={`cp-var-${n}`}>{n}</label>
+                    <label htmlFor={`cp-var-${n}`}>
+                      {n}
+                      {bulk ? ' (same for all)' : ''}
+                    </label>
                     <input
                       id={`cp-var-${n}`}
                       className="input"
@@ -398,8 +406,10 @@ function ComposeInner() {
                 <span className="field__label">Saved attachments</span>
                 <div className="compose__attach">
                   <span>
-                    <strong>{picked.filter((id) => library.some((f) => f.id === id)).length}</strong> of{' '}
-                    {library.length} attached
+                    <strong>
+                      {picked.filter((id) => library.some((f) => f.id === id)).length}
+                    </strong>{' '}
+                    of {library.length} attached
                   </span>
                   <button type="button" className="btn" onClick={() => setFilesOpen(true)}>
                     Manage files
@@ -529,39 +539,39 @@ function ComposeInner() {
         </div>
       )}
 
-            <Dialog open={tplOpen} onClose={() => setTplOpen(false)} title="Message template">
-                <div className="dialog__row">
-                  <input
-                    className="input"
-                    aria-label="Template name"
-                    placeholder="Template name"
-                    maxLength={120}
-                    value={tplName}
-                    onChange={(e) => setTplName(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={!tplName.trim()}
-                    onClick={() => saveTemplate(false)}
-                  >
-                    {tplId ? 'Update template' : 'Save as template'}
-                  </button>
-                  {tplId && (
-                    <>
-                      <button type="button" className="btn" onClick={() => saveTemplate(true)}>
-                        Save as new
-                      </button>
-                      <button type="button" className="btn btn--text" onClick={removeTemplate}>
-                        Delete
-                      </button>
-                    </>
-                  )}
-                </div>
-                <p className="hint">
-                  Saves the subject, formatted message and ticked attachments. Use placeholders like{' '}
-                  {'{{company}}'} or {'{{role}}'} and fill them in for each email.
-                </p>
+      <Dialog open={tplOpen} onClose={() => setTplOpen(false)} title="Message template">
+        <div className="dialog__row">
+          <input
+            className="input"
+            aria-label="Template name"
+            placeholder="Template name"
+            maxLength={120}
+            value={tplName}
+            onChange={(e) => setTplName(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn"
+            disabled={!tplName.trim()}
+            onClick={() => saveTemplate(false)}
+          >
+            {tplId ? 'Update template' : 'Save as template'}
+          </button>
+          {tplId && (
+            <>
+              <button type="button" className="btn" onClick={() => saveTemplate(true)}>
+                Save as new
+              </button>
+              <button type="button" className="btn btn--text" onClick={removeTemplate}>
+                Delete
+              </button>
+            </>
+          )}
+        </div>
+        <p className="hint">
+          Saves the subject, formatted message and ticked attachments. Use placeholders like{' '}
+          {'{{company}}'} or {'{{role}}'} and fill them in for each email.
+        </p>
       </Dialog>
       <Dialog open={filesOpen} onClose={() => setFilesOpen(false)} title="Saved attachments">
         {library.length > 0 ? (
@@ -593,7 +603,11 @@ function ComposeInner() {
                     <td>{f.name}</td>
                     <td>{Math.max(1, Math.round(f.size / 1024))} KB</td>
                     <td className="tracker__actions">
-                      <button type="button" className="btn btn--text btn--sm" onClick={() => removeFromLibrary(f.id)}>
+                      <button
+                        type="button"
+                        className="btn btn--text btn--sm"
+                        onClick={() => removeFromLibrary(f.id)}
+                      >
                         Delete
                       </button>
                     </td>
