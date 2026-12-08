@@ -54,7 +54,11 @@ export type CustomField = {
 
 export type Extras = {
   utm?: boolean
+  utmSource?: string
+  utmMedium?: string
   utmCampaign?: string
+  utmContent?: string
+  utmTerm?: string
   bannerUrl?: string
   bannerLink?: string
   handwritingUrl?: string

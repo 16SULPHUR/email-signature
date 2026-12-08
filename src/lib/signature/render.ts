@@ -89,7 +89,7 @@ export function buildContext(template: Template, data: SignatureData, siteUrl: s
       return {
         network: n.id,
         label: n.label,
-        url: safeUrl(s.url),
+        url: addUtm(safeUrl(s.url), data.extras, n.id),
         icon: pick,
         iconBrand: brand,
         iconMono: mono,
@@ -101,11 +101,11 @@ export function buildContext(template: Template, data: SignatureData, siteUrl: s
 
   const customFields = (data.customFields || [])
     .filter((c) => c.value?.trim())
-    .map((c) => ({ label: c.label?.trim() || '', value: c.value.trim(), href: /^https?:\/\//i.test(c.value.trim()) ? c.value.trim() : '' }))
+    .map((c) => ({ label: c.label?.trim() || '', value: c.value.trim(), href: /^https?:\/\//i.test(c.value.trim()) ? addUtm(c.value.trim(), data.extras, 'custom') : '' }))
 
   const rawWebsite = safeUrl(f.website)
-  const website = addUtm(rawWebsite, data.extras)
-  const ctaUrl = addUtm(safeUrl(f.ctaUrl), data.extras)
+  const website = addUtm(rawWebsite, data.extras, 'website')
+  const ctaUrl = addUtm(safeUrl(f.ctaUrl), data.extras, 'cta')
   const contactIcon = (name: string) => iconUrl(siteUrl, name, accent)
 
   return {
@@ -141,7 +141,7 @@ export function buildContext(template: Template, data: SignatureData, siteUrl: s
     avatarRadius:
       style.avatarShape === 'template' ? template.defaults?.avatarRadius || '50%' : AVATAR_RADIUS[style.avatarShape],
     logoWidth: Number(style.logoWidth) || 96,
-    photoLink: safeUrl(style.photoLink),
+    photoLink: addUtm(safeUrl(style.photoLink), data.extras, 'photo'),
     siteUrl,
   }
 }
@@ -172,11 +172,11 @@ export function renderSignature(template: Template, data: SignatureData, siteUrl
   html += contactBlock(data.extras, {
     siteUrl,
     fields: data.fields || {},
-    link: safeUrl(data.extras?.qrLink),
+    link: addUtm(safeUrl(data.extras?.qrLink), data.extras, 'qr'),
     font: ctx.font,
     accent: ctx.accent,
   })
-  html += bannerBlock(data.extras, addUtm(safeUrl(data.extras?.bannerLink), data.extras))
+  html += bannerBlock(data.extras, addUtm(safeUrl(data.extras?.bannerLink), data.extras, 'banner'))
   html += disclaimerBlock(template, ctx)
   html = applyPhotoOptions(html, ctx, template, resolveStyle(template, data))
   return html.replace(/>\s*\n\s*</g, '><').trim()
