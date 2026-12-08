@@ -20,7 +20,7 @@ export async function GET(req: Request) {
         'select name, email, template, copied, data, created_at, updated_at from submissions where user_id = $1 order by updated_at desc',
       ),
       q(
-        `select id, subject, recipient_name, recipient_email, open_count, first_opened_at, last_opened_at, created_at
+        `select id, subject, recipient_name, recipient_email, open_count, first_opened_at, last_opened_at, created_at, sent_at, body_html, attachments
        from tracked_emails where user_id = $1 order by created_at desc`,
       ),
       q(

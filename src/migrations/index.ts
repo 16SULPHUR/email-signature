@@ -6,6 +6,7 @@ import * as migration_20261123_shared_signatures from './20261123_shared_signatu
 import * as migration_20261124_email_tracking from './20261124_email_tracking';
 import * as migration_20261124_mail_compose from './20261124_mail_compose';
 import * as migration_20261204_mail_templates from './20261204_mail_templates';
+import * as migration_20261209_sent_body from './20261209_sent_body';
 
 export const migrations = [
   {
@@ -47,5 +48,10 @@ export const migrations = [
     up: migration_20261204_mail_templates.up,
     down: migration_20261204_mail_templates.down,
     name: '20261204_mail_templates',
+  },
+  {
+    up: migration_20261209_sent_body.up,
+    down: migration_20261209_sent_body.down,
+    name: '20261209_sent_body',
   },
 ];

@@ -251,6 +251,9 @@ export type TrackedEmail = {
 }
 
 export type TrackedDetail = TrackedEmail & {
+  sent_at: string | null
+  body_html: string | null
+  attachments: { name: string; size: number }[] | null
   opens: {
     opened_at: string
     kind: 'open' | 'proxy' | 'bot'

@@ -36,8 +36,10 @@ export default function PrivacyPage() {
         <li>
           <strong>Sending email from {SITE_NAME}</strong>, only if you connect Gmail. We request permission to send
           email only, not to read your mail. We store your Gmail address and an encrypted refresh token so we can send
-          on your behalf until you disconnect. When you send, your message passes through our server to Gmail and is
-          not stored, and neither are attachments you add to a single email; we keep only the subject and recipient as a tracked email. You can revoke access at any time
+          on your behalf until you disconnect. When you send, we keep a copy of the email as a tracked email: recipient,
+          subject, the message body with your signature, and the names and sizes of attachments (not the attachment
+          files you add to a single email). It is visible only to you on its tracking page and is deleted when you
+          delete that tracked email, its tracking data or your account. You can revoke access at any time
           from the compose page or your Google account.
         </li>
         <li>
