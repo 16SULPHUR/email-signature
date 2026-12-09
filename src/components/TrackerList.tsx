@@ -5,11 +5,32 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { TrackerNotice } from '@/components/TrackerNotice'
-import { api, type TrackedEmail, useSession } from '@/lib/client/api'
+import { api, type ScheduledEmail, type TrackedEmail, useSession } from '@/lib/client/api'
 import { copyRich } from '@/lib/client/copy'
 import { ago, pixelHtml, recipientOf } from '@/lib/client/tracking'
 
 type Filter = 'all' | 'opened' | 'waiting'
+type Sort = 'sent' | 'sent_old' | 'last_opened' | 'first_opened' | 'opens'
+
+const SORTS: { id: Sort; label: string }[] = [
+  { id: 'last_opened', label: 'Last opened' },
+  { id: 'sent', label: 'Newest sent' },
+  { id: 'sent_old', label: 'Oldest sent' },
+  { id: 'first_opened', label: 'First opened' },
+  { id: 'opens', label: 'Most opens' },
+]
+
+const time = (iso: string | null) => (iso ? new Date(iso).getTime() : 0)
+
+const COMPARE: Record<Sort, (a: TrackedEmail, b: TrackedEmail) => number> = {
+  sent: (a, b) => time(b.created_at) - time(a.created_at),
+  sent_old: (a, b) => time(a.created_at) - time(b.created_at),
+  last_opened: (a, b) =>
+    time(b.last_opened_at) - time(a.last_opened_at) || time(b.created_at) - time(a.created_at),
+  first_opened: (a, b) =>
+    time(b.first_opened_at) - time(a.first_opened_at) || time(b.created_at) - time(a.created_at),
+  opens: (a, b) => b.open_count - a.open_count || time(b.last_opened_at) - time(a.last_opened_at),
+}
 
 export function TrackerList() {
   const router = useRouter()
@@ -17,9 +38,22 @@ export function TrackerList() {
   const [items, setItems] = useState<TrackedEmail[]>()
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<Sort>('last_opened')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(25)
+  const [scheduled, setScheduled] = useState<ScheduledEmail[]>([])
   const [flash, setFlash] = useState('')
 
-  const load = useCallback(() => api.listTracked().then((r) => setItems(r.docs)).catch(() => {}), [])
+  const load = useCallback(() => {
+    api
+      .listTracked()
+      .then((r) => setItems(r.docs))
+      .catch(() => {})
+    api
+      .listScheduled()
+      .then((r) => setScheduled(r.docs))
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     if (user === null) router.replace('/login')
@@ -31,12 +65,18 @@ export function TrackerList() {
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return (items || []).filter(
-      (t) =>
-        (filter === 'all' || (filter === 'opened' ? t.open_count > 0 : t.open_count === 0)) &&
-        (!q || `${t.subject} ${t.recipient_name} ${t.recipient_email}`.toLowerCase().includes(q)),
-    )
-  }, [items, filter, query])
+    return (items || [])
+      .filter(
+        (t) =>
+          (filter === 'all' || (filter === 'opened' ? t.open_count > 0 : t.open_count === 0)) &&
+          (!q || `${t.subject} ${t.recipient_name} ${t.recipient_email}`.toLowerCase().includes(q)),
+      )
+      .sort(COMPARE[sort])
+  }, [items, filter, query, sort])
+
+  const pages = Math.max(1, Math.ceil(shown.length / pageSize))
+  const current = Math.min(page, pages)
+  const visible = shown.slice((current - 1) * pageSize, current * pageSize)
 
   if (!user) return null
 
@@ -97,27 +137,114 @@ export function TrackerList() {
                 key={f}
                 type="button"
                 className={`chip${filter === f ? ' chip--on' : ''}`}
-                onClick={() => setFilter(f)}
+                onClick={() => {
+                  setFilter(f)
+                  setPage(1)
+                }}
               >
                 {f === 'all' ? 'All' : f === 'opened' ? 'Opened' : 'Not opened'}
               </button>
             ))}
           </div>
+          <select
+            className="input"
+            aria-label="Sort by"
+            value={sort}
+            onChange={(e) => {
+              setSort(e.target.value as Sort)
+              setPage(1)
+            }}
+          >
+            {SORTS.map((o) => (
+              <option key={o.id} value={o.id}>
+                Sort: {o.label}
+              </option>
+            ))}
+          </select>
           <input
             className="input tracker__search"
             type="search"
             placeholder="Search subject or recipient"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setPage(1)
+            }}
           />
         </div>
       )}
       {flash && <p className="hint">{flash}</p>}
 
+      {scheduled.length > 0 && (
+        <>
+          <h2 className="tracker__heading">Scheduled</h2>
+          <div className="tracker__tablewrap">
+            <table className="tracker__table">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Recipient</th>
+                  <th>Status</th>
+                  <th>Send at</th>
+                  <th aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody>
+                {scheduled.map((s) => (
+                  <tr key={s.id}>
+                    <td data-label="Email">
+                      {s.tracked_id ? (
+                        <Link href={`/track/${s.tracked_id}`} className="tracker__subject">
+                          {s.subject}
+                        </Link>
+                      ) : (
+                        s.subject
+                      )}
+                    </td>
+                    <td data-label="Recipient">{s.recipient_name || s.recipient_email}</td>
+                    <td data-label="Status">
+                      <span
+                        className={`tracker__status${s.status === 'sent' ? ' tracker__status--on' : ''}`}
+                      >
+                        {s.status === 'failed'
+                          ? `Failed${s.error ? `: ${s.error}` : ''}`
+                          : s.status === 'sent'
+                            ? 'Sent'
+                            : 'Scheduled'}
+                      </span>
+                    </td>
+                    <td data-label="Send at">{new Date(s.send_at).toLocaleString()}</td>
+                    <td className="tracker__actions">
+                      <button
+                        type="button"
+                        className="btn btn--text btn--sm"
+                        onClick={async () => {
+                          if (
+                            s.status === 'pending' &&
+                            !window.confirm('Cancel this scheduled email?')
+                          )
+                            return
+                          await api.cancelScheduled(s.id)
+                          setScheduled((l) => l.filter((x) => x.id !== s.id))
+                        }}
+                      >
+                        {s.status === 'pending' ? 'Cancel' : 'Dismiss'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
       {items && total === 0 && (
         <div className="panel tracker__empty">
           <h2>No tracked emails yet</h2>
-          <p className="hint">Create one, paste its pixel into an email, and its opens will show up here.</p>
+          <p className="hint">
+            Create one, paste its pixel into an email, and its opens will show up here.
+          </p>
           <Link href="/track/new" className="btn btn--primary">
             Track your first email
           </Link>
@@ -138,16 +265,20 @@ export function TrackerList() {
               </tr>
             </thead>
             <tbody>
-              {shown.map((t) => (
+              {visible.map((t) => (
                 <tr key={t.id}>
                   <td data-label="Email">
                     <Link href={`/track/${t.id}`} className="tracker__subject">
                       {t.subject}
                     </Link>
                   </td>
-                  <td data-label="Recipient">{recipientOf(t) || <span className="hint">None</span>}</td>
+                  <td data-label="Recipient">
+                    {recipientOf(t) || <span className="hint">None</span>}
+                  </td>
                   <td data-label="Status">
-                    <span className={`tracker__status${t.open_count ? ' tracker__status--on' : ''}`}>
+                    <span
+                      className={`tracker__status${t.open_count ? ' tracker__status--on' : ''}`}
+                    >
                       {t.open_count ? `Opened ×${t.open_count}` : 'Not opened'}
                     </span>
                   </td>
@@ -160,7 +291,11 @@ export function TrackerList() {
                     <button type="button" className="btn btn--sm" onClick={() => copy(t.id)}>
                       Copy pixel
                     </button>
-                    <button type="button" className="btn btn--text btn--sm" onClick={() => remove(t.id)}>
+                    <button
+                      type="button"
+                      className="btn btn--text btn--sm"
+                      onClick={() => remove(t.id)}
+                    >
                       Delete
                     </button>
                   </td>
@@ -169,6 +304,48 @@ export function TrackerList() {
             </tbody>
           </table>
           {shown.length === 0 && <p className="empty">Nothing matches.</p>}
+          {shown.length > 0 && (
+            <div className="tracker__pager">
+              <span className="hint">
+                {(current - 1) * pageSize + 1}-{Math.min(current * pageSize, shown.length)} of{' '}
+                {shown.length}
+              </span>
+              <select
+                className="input"
+                aria-label="Rows per page"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value))
+                  setPage(1)
+                }}
+              >
+                {[10, 25, 50, 100].map((n) => (
+                  <option key={n} value={n}>
+                    {n} per page
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={current <= 1}
+                onClick={() => setPage(current - 1)}
+              >
+                Previous
+              </button>
+              <span className="hint">
+                Page {current} of {pages}
+              </span>
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={current >= pages}
+                onClick={() => setPage(current + 1)}
+              >
+                Next
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -133,11 +133,13 @@ export const api = {
     files: File[]
     vars?: Record<string, string>
     savedFileIds?: number[]
+    scheduledAt?: string
   }) => {
     const form = new FormData()
     for (const k of ['to', 'toName', 'subject', 'html', 'signatureId'] as const)
       form.append(k, input[k])
     form.append('vars', JSON.stringify(input.vars || {}))
+    if (input.scheduledAt) form.append('scheduledAt', input.scheduledAt)
     for (const id of input.savedFileIds || []) form.append('savedFileIds', String(id))
     for (const f of input.files) form.append('attachments', f)
     const res = await fetch('/api/mail/send', {
@@ -150,8 +152,16 @@ export const api = {
       throw Object.assign(new Error(out.error || 'Could not send'), {
         reconnect: Boolean(out.reconnect),
       })
-    return out as { id: string }
+    return out as { id: string; scheduled?: boolean; sendAt?: string }
   },
+  listScheduled: () =>
+    fetch('/api/mail/scheduled', { credentials: 'include' }).then((r) =>
+      json<{ docs: ScheduledEmail[] }>(r),
+    ),
+  cancelScheduled: (id: number) =>
+    fetch(`/api/mail/scheduled/${id}`, { method: 'DELETE', credentials: 'include' }).then((r) =>
+      json(r),
+    ),
   listMailTemplates: () =>
     fetch('/api/mail/templates', { credentials: 'include' }).then((r) =>
       json<{ docs: MailTemplate[] }>(r),
@@ -248,6 +258,17 @@ export type TrackedEmail = {
   first_opened_at: string | null
   last_opened_at: string | null
   created_at: string
+}
+
+export type ScheduledEmail = {
+  id: number
+  send_at: string
+  recipient_email: string
+  recipient_name: string | null
+  subject: string
+  status: 'pending' | 'sending' | 'sent' | 'failed'
+  error: string | null
+  tracked_id: string | null
 }
 
 export type TrackedDetail = TrackedEmail & {

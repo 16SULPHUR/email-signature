@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
 import { BulkPanel, type BulkRow, mergeVars } from '@/components/BulkPanel'
 import { Dialog } from '@/components/Dialog'
@@ -53,7 +53,11 @@ function ComposeInner() {
   const [mode, setMode] = useState<'single' | 'bulk'>('single')
   const [rows, setRows] = useState<BulkRow[]>([])
   const [selected, setSelected] = useState(0)
-  const [sent, setSent] = useState<{ id: string; to: string }>()
+  const [sent, setSent] = useState<{ id: string; to: string; sendAt?: string }>()
+  const [when, setWhen] = useState('')
+  const subjectRef = useRef<HTMLInputElement>(null)
+  const scheduledAt =
+    when && !Number.isNaN(new Date(when).getTime()) ? new Date(when).toISOString() : undefined
 
   useEffect(() => {
     if (user === null) router.replace('/login')
@@ -117,7 +121,10 @@ function ComposeInner() {
     setBusy(true)
     setError('')
     try {
-      const { id } = await api.mailSend({
+      if (when && !scheduledAt) throw new Error('Pick a valid send time')
+      if (scheduledAt && new Date(scheduledAt).getTime() < Date.now() + 60_000)
+        throw new Error('Pick a send time at least a minute from now')
+      const { id, sendAt } = await api.mailSend({
         to,
         toName,
         subject,
@@ -126,8 +133,9 @@ function ComposeInner() {
         files,
         vars,
         savedFileIds: picked,
+        scheduledAt,
       })
-      setSent({ id, to })
+      setSent({ id, to, sendAt })
     } catch (err) {
       setError((err as Error).message)
       if ((err as { reconnect?: boolean }).reconnect) setStatus((s) => s && { ...s, email: null })
@@ -219,17 +227,24 @@ function ComposeInner() {
       <div className="tracker tracker--narrow">
         <div className="account__head">
           <div>
-            <h1>Sent</h1>
+            <h1>{sent.sendAt ? 'Scheduled' : 'Sent'}</h1>
             <p className="hint">
-              Your email to {sent.to} was sent from {status?.email}. Opens will show up on its
-              detail page.
+              {sent.sendAt
+                ? `Your email to ${sent.to} will be sent from ${status?.email} on ${new Date(sent.sendAt).toLocaleString()}. You can cancel it from Tracked emails until then.`
+                : `Your email to ${sent.to} was sent from ${status?.email}. Opens will show up on its detail page.`}
             </p>
           </div>
         </div>
         <div className="tracker__actions">
-          <Link href={`/track/${sent.id}`} className="btn btn--primary">
-            Open details
-          </Link>
+          {sent.sendAt ? (
+            <Link href="/track" className="btn btn--primary">
+              View scheduled
+            </Link>
+          ) : (
+            <Link href={`/track/${sent.id}`} className="btn btn--primary">
+              Open details
+            </Link>
+          )}
           <button type="button" className="btn" onClick={reset}>
             Compose another
           </button>
@@ -383,14 +398,51 @@ function ComposeInner() {
               )}
               <div className="field field--wide">
                 <label htmlFor="cp-subject">Subject</label>
-                <input
-                  id="cp-subject"
-                  className="input"
-                  required
-                  maxLength={300}
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                />
+                <div className="compose__subject">
+                  <input
+                    id="cp-subject"
+                    ref={subjectRef}
+                    className="input"
+                    required
+                    maxLength={300}
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                  />
+                  <select
+                    className="input"
+                    aria-label="Insert variable into subject"
+                    value=""
+                    onChange={(e) => {
+                      let name = e.target.value
+                      if (name === '__custom')
+                        name = (
+                          window.prompt('Variable name (letters, numbers, spaces)') || ''
+                        ).trim()
+                      if (!name) return
+                      const el = subjectRef.current
+                      const at = el?.selectionStart ?? subject.length
+                      const end = el?.selectionEnd ?? at
+                      const next = `${subject.slice(0, at)}{{${name}}}${subject.slice(end)}`.slice(
+                        0,
+                        300,
+                      )
+                      setSubject(next)
+                      const pos = at + name.length + 4
+                      requestAnimationFrame(() => {
+                        el?.focus()
+                        el?.setSelectionRange(pos, pos)
+                      })
+                    }}
+                  >
+                    <option value="">{'{{ }}'} Variable</option>
+                    {pickerVars.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                    <option value="__custom">New variable…</option>
+                  </select>
+                </div>
               </div>
               <div className="field field--wide">
                 <label htmlFor="cp-body">Message</label>
@@ -483,6 +535,8 @@ function ComposeInner() {
                     setStatus((st) => st && { ...st, usedHour, usedDay })
                   }
                   onReconnect={() => setStatus((st) => st && { ...st, email: null })}
+                  scheduledAt={scheduledAt}
+                  preview={preview}
                 />
               )}
               <div className="field field--wide">
@@ -507,6 +561,28 @@ function ComposeInner() {
                 )}
               </div>
             </div>
+            <div className="field field--wide">
+              <label htmlFor="cp-when">Send later (optional)</label>
+              <div className="compose__subject">
+                <input
+                  id="cp-when"
+                  type="datetime-local"
+                  className="input"
+                  value={when}
+                  onChange={(e) => setWhen(e.target.value)}
+                />
+                {when && (
+                  <button type="button" className="btn btn--text" onClick={() => setWhen('')}>
+                    Send now instead
+                  </button>
+                )}
+              </div>
+              <p className="hint">
+                Leave empty to send right away. Scheduled emails go out within about 5 minutes of
+                the chosen time, up to 30 days ahead. We keep the message and attachments until
+                then.
+              </p>
+            </div>
             <p className="hint">
               A tracking pixel is added automatically. Limits: {status.limits.perHour} emails an
               hour, {status.limits.perDay} a day. The recipient, subject and message are sent
@@ -518,7 +594,13 @@ function ComposeInner() {
             <div className="tracker__actions">
               {!bulk && (
                 <button className="btn btn--primary" disabled={busy || !html}>
-                  {busy ? 'Sending…' : 'Send'}
+                  {busy
+                    ? scheduledAt
+                      ? 'Scheduling…'
+                      : 'Sending…'
+                    : scheduledAt
+                      ? 'Schedule'
+                      : 'Send'}
                 </button>
               )}
               <Link href="/track" className="btn btn--text">
