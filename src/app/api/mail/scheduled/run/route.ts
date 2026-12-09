@@ -1,20 +1,9 @@
-import crypto from 'node:crypto'
-
 import { getPool } from '@/lib/server/db'
 import { deliver } from '@/lib/server/deliver'
 
 export const maxDuration = 60
 
-function authorized(req: Request) {
-  const secret = process.env.CRON_SECRET
-  if (!secret) return false
-  const given = Buffer.from(req.headers.get('authorization') || '')
-  const want = Buffer.from(`Bearer ${secret}`)
-  return given.length === want.length && crypto.timingSafeEqual(given, want)
-}
-
-async function run(req: Request) {
-  if (!authorized(req)) return Response.json({ error: 'Unauthorized' }, { status: 401 })
+async function run() {
   const pool = await getPool()
   const started = Date.now()
   let sent = 0
