@@ -40,6 +40,8 @@ type Props = {
   used: { hour: number; day: number; perHour: number; perDay: number }
   onUsed: (hour: number, day: number) => void
   onReconnect: () => void
+  scheduledAt?: string
+  preview?: string
 }
 
 export function BulkPanel(p: Props) {
@@ -165,7 +167,7 @@ export function BulkPanel(p: Props) {
   const queue = p.rows
     .map((r, i) => i)
     .filter((i) => p.rows[i].state !== 'sent' && !problem(p.rows[i]))
-  const willSend = Math.min(queue.length, remaining)
+  const willSend = p.scheduledAt ? queue.length : Math.min(queue.length, remaining)
 
   const patch = (i: number, change: Partial<BulkRow>) =>
     p.setRows((rows) => rows.map((r, j) => (j === i ? { ...r, ...change } : r)))
@@ -177,7 +179,7 @@ export function BulkPanel(p: Props) {
     let hour = p.used.hour
     let day = p.used.day
     let sentNow = 0
-    for (const i of queue.slice(0, remaining)) {
+    for (const i of queue.slice(0, p.scheduledAt ? queue.length : remaining)) {
       if (stop.current) break
       const row = p.rows[i]
       patch(i, { state: 'sending', error: undefined })
@@ -191,12 +193,15 @@ export function BulkPanel(p: Props) {
           files: [],
           vars: mergeVars(p.shared, row.vars),
           savedFileIds: p.picked,
+          scheduledAt: p.scheduledAt,
         })
         patch(i, { state: 'sent' })
-        hour++
-        day++
         sentNow++
-        p.onUsed(hour, day)
+        if (!p.scheduledAt) {
+          hour++
+          day++
+          p.onUsed(hour, day)
+        }
       } catch (err) {
         patch(i, { state: 'failed', error: (err as Error).message })
         if ((err as { reconnect?: boolean }).reconnect) {
@@ -208,7 +213,7 @@ export function BulkPanel(p: Props) {
       await new Promise((r) => setTimeout(r, 700))
     }
     setRunning(false)
-    setNote(`Sent ${sentNow} emails.`)
+    setNote(`${p.scheduledAt ? 'Scheduled' : 'Sent'} ${sentNow} emails.`)
   }
 
   const counts = {
@@ -324,6 +329,15 @@ export function BulkPanel(p: Props) {
         )}
         {p.rows.length > 0 && (
           <>
+            <p className="hint">
+              Preview for {p.rows[p.selected]?.email || 'the selected row'}, updates as you type.
+            </p>
+            <iframe
+              title="Email preview"
+              sandbox=""
+              srcDoc={`<body style="margin:20px;background:#fff">${p.preview ?? ''}</body>`}
+              className="compose__frame compose__frame--inline"
+            />
             <div className="bulk__scroll">
               <table className="bulk__table">
                 <thead>
@@ -402,7 +416,11 @@ export function BulkPanel(p: Props) {
               disabled={running || !willSend || !p.subject.trim() || !p.html}
               onClick={run}
             >
-              {running ? 'Sending…' : `Send ${willSend} email${willSend === 1 ? '' : 's'}`}
+              {running
+                ? p.scheduledAt
+                  ? 'Scheduling…'
+                  : 'Sending…'
+                : `${p.scheduledAt ? 'Schedule' : 'Send'} ${willSend} email${willSend === 1 ? '' : 's'}`}
             </button>
             {running && (
               <button type="button" className="btn" onClick={() => (stop.current = true)}>

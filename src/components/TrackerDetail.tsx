@@ -17,7 +17,11 @@ export function TrackerDetail({ id }: { id: string }) {
   const [flash, setFlash] = useState('')
 
   const load = useCallback(
-    () => api.getTracked(id).then(setDetail).catch(() => setDetail((d) => d || (setMissing(true) as never))),
+    () =>
+      api
+        .getTracked(id)
+        .then(setDetail)
+        .catch(() => setDetail((d) => d || (setMissing(true) as never))),
     [id],
   )
 
@@ -41,7 +45,9 @@ export function TrackerDetail({ id }: { id: string }) {
   if (!detail) return <div className="tracker" />
 
   const counted = detail.opens.filter((o) => o.kind !== 'bot')
-  const to = [detail.recipient_name, detail.recipient_email && `<${detail.recipient_email}>`].filter(Boolean).join(' ')
+  const to = [detail.recipient_name, detail.recipient_email && `<${detail.recipient_email}>`]
+    .filter(Boolean)
+    .join(' ')
 
   return (
     <div className="tracker">
@@ -49,7 +55,8 @@ export function TrackerDetail({ id }: { id: string }) {
         <div>
           <h1>{detail.subject}</h1>
           <p className="hint">
-            <Link href="/track">Tracked emails</Link> / {to || 'No recipient set'} · created {ago(detail.created_at)}
+            <Link href="/track">Tracked emails</Link> / {to || 'No recipient set'} · created{' '}
+            {ago(detail.created_at)}
           </p>
         </div>
         <div className="tracker__actions">
@@ -91,11 +98,15 @@ export function TrackerDetail({ id }: { id: string }) {
           <span className="hint">Opens</span>
         </div>
         <div className="panel">
-          <span className="tracker__stat">{detail.first_opened_at ? ago(detail.first_opened_at) : '·'}</span>
+          <span className="tracker__stat">
+            {detail.first_opened_at ? ago(detail.first_opened_at) : '·'}
+          </span>
           <span className="hint">First opened</span>
         </div>
         <div className="panel">
-          <span className="tracker__stat">{detail.last_opened_at ? ago(detail.last_opened_at) : '·'}</span>
+          <span className="tracker__stat">
+            {detail.last_opened_at ? ago(detail.last_opened_at) : '·'}
+          </span>
           <span className="hint">Last opened</span>
         </div>
       </div>
@@ -118,7 +129,8 @@ export function TrackerDetail({ id }: { id: string }) {
               <ul className="compose__files">
                 {detail.attachments.map((a, i) => (
                   <li key={i}>
-                    {a.name} <span className="hint">{Math.max(1, Math.round(a.size / 1024))} KB</span>
+                    {a.name}{' '}
+                    <span className="hint">{Math.max(1, Math.round(a.size / 1024))} KB</span>
                   </li>
                 ))}
               </ul>
@@ -126,6 +138,8 @@ export function TrackerDetail({ id }: { id: string }) {
           </div>
         </>
       )}
+
+      {counted.length > 0 && <OpensChart opens={counted} />}
 
       <h2 className="tracker__heading">Opens log</h2>
       {detail.opens.length === 0 ? (
@@ -146,9 +160,15 @@ export function TrackerDetail({ id }: { id: string }) {
                 <tr key={i} className={o.kind === 'bot' ? 'tracker__muted' : undefined}>
                   <td data-label="When">{new Date(o.opened_at).toLocaleString()}</td>
                   <td data-label="Device">{o.device || 'Unknown'}</td>
-                  <td data-label="Where">{[o.city, o.country].filter(Boolean).join(', ') || 'Hidden'}</td>
+                  <td data-label="Where">
+                    {[o.city, o.country].filter(Boolean).join(', ') || 'Hidden'}
+                  </td>
                   <td data-label="Type">
-                    {o.kind === 'bot' ? 'Scanner (not counted)' : o.kind === 'proxy' ? 'Via Gmail proxy' : 'Direct'}
+                    {o.kind === 'bot'
+                      ? 'Scanner (not counted)'
+                      : o.kind === 'proxy'
+                        ? 'Via Gmail proxy'
+                        : 'Direct'}
                   </td>
                 </tr>
               ))}
@@ -157,9 +177,60 @@ export function TrackerDetail({ id }: { id: string }) {
         </div>
       )}
       {counted.length < detail.opens.length && (
-        <p className="hint">Greyed rows are automated link scanners and are not counted as opens.</p>
+        <p className="hint">
+          Greyed rows are automated link scanners and are not counted as opens.
+        </p>
       )}
       <TrackerNotice />
     </div>
+  )
+}
+
+function OpensChart({ opens }: { opens: { opened_at: string }[] }) {
+  const [now] = useState(() => Date.now())
+  const times = opens.map((o) => new Date(o.opened_at).getTime())
+  const start = Math.min(...times)
+  const end = Math.max(now, ...times)
+  const hourly = end - start < 3 * 86400000
+  const step = hourly ? 3600000 : 86400000
+  const first = hourly
+    ? Math.floor(start / step) * step
+    : new Date(new Date(start).setHours(0, 0, 0, 0)).getTime()
+  const count = Math.min(60, Math.floor((end - first) / step) + 1)
+  const from = end - (count - 1) * step
+  const base = hourly
+    ? Math.floor(from / step) * step
+    : new Date(new Date(from).setHours(0, 0, 0, 0)).getTime()
+  const buckets = Array.from({ length: count }, () => 0)
+  for (const t of times) {
+    const i = Math.floor((t - base) / step)
+    if (i >= 0 && i < count) buckets[i]++
+  }
+  const max = Math.max(...buckets)
+  const label = (i: number) =>
+    new Date(base + i * step).toLocaleString(
+      [],
+      hourly ? { weekday: 'short', hour: 'numeric' } : { month: 'short', day: 'numeric' },
+    )
+  return (
+    <>
+      <h2 className="tracker__heading">Views history</h2>
+      <div className="panel">
+        <div className="tracker__spark" role="img" aria-label="Opens over time">
+          {buckets.map((n, i) => (
+            <span
+              key={i}
+              data-empty={n ? undefined : ''}
+              style={{ height: `${n ? Math.max(6, (n / max) * 100) : 2}%` }}
+              title={`${label(i)}: ${n} open${n === 1 ? '' : 's'}`}
+            />
+          ))}
+        </div>
+        <p className="hint tracker__axis">
+          <span>{label(0)}</span>
+          <span>{label(count - 1)}</span>
+        </p>
+      </div>
+    </>
   )
 }

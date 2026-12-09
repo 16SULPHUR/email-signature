@@ -40,7 +40,8 @@ export default function PrivacyPage() {
           subject, the message body with your signature, and the names and sizes of attachments (not the attachment
           files you add to a single email). It is visible only to you on its tracking page and is deleted when you
           delete that tracked email, its tracking data or your account. You can revoke access at any time
-          from the compose page or your Google account.
+          from the compose page or your Google account. If you schedule an email, we keep its recipient, subject,
+          message and any attachments until it is sent or you cancel it; attachments are deleted once it is sent.
         </li>
         <li>
           <strong>Email templates and saved attachments</strong>, only if you save them while signed in. A template

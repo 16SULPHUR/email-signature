@@ -1,25 +1,17 @@
-import crypto from 'node:crypto'
-
 import { requireUser } from '@/lib/server/account'
 import { getPool } from '@/lib/server/db'
 import {
   MAIL_LIMITS,
-  ReconnectError,
   BLOCKED_ATTACHMENT,
   type MailAttachment,
   PLACEHOLDER,
-  buildMime,
   fillPlaceholders,
-  gmailSend,
   htmlToText,
   isEmail,
-  loadSignatureHtml,
   sanitizeHtml,
-  siteOrigin,
-  wrapBody,
-  unseal,
 } from '@/lib/server/mail'
-import { TRACKING_LIMITS } from '@/lib/server/tracking'
+import { deliver } from '@/lib/server/deliver'
+import { SCHEDULE_LIMITS } from '@/lib/server/schedule'
 
 function parseVars(raw: string) {
   const out: Record<string, string> = {}
@@ -96,68 +88,58 @@ export async function POST(req: Request) {
     ...saved.map((f) => ({ filename: f.name, type: f.mime, data: f.data as Buffer })),
   )
 
-  const conn = (
-    await pool.query('select email, refresh_token from mail_connections where user_id = $1', [
-      user.id,
-    ])
-  ).rows[0]
-  if (!conn) return fail('Connect your Gmail first', 409, { reconnect: true })
-
-  const counts = (
-    await pool.query(
-      `select count(*)::int as total,
-        count(*) filter (where sent_at > now() - interval '1 hour')::int as hour,
-        count(*) filter (where sent_at > now() - interval '1 day')::int as day
-       from tracked_emails where user_id = $1`,
-      [user.id],
-    )
-  ).rows[0]
-  if (counts.hour >= MAIL_LIMITS.perHour)
-    return fail('Hourly sending limit reached, try again later', 429)
-  if (counts.day >= MAIL_LIMITS.perDay)
-    return fail('Daily sending limit reached, try again tomorrow', 429)
-  if (counts.total >= TRACKING_LIMITS.perUser)
-    return fail(
-      `You can track up to ${TRACKING_LIMITS.perUser} emails. Delete old ones first.`,
-      429,
-    )
-
-  let signature = ''
-  if (signatureId) {
-    const html = await loadSignatureHtml(user.id, signatureId)
-    if (html === null) return fail('That signature is no longer available', 400)
-    signature = html
+  const scheduledRaw = field('scheduledAt')
+  if (scheduledRaw) {
+    const connected = (
+      await pool.query('select 1 from mail_connections where user_id = $1', [user.id])
+    ).rowCount
+    if (!connected) return fail('Connect your Gmail first', 409, { reconnect: true })
+    const when = new Date(scheduledRaw)
+    const now = Date.now()
+    if (Number.isNaN(when.getTime()) || when.getTime() < now + 60_000)
+      return fail('Pick a send time at least a minute from now', 400)
+    if (when.getTime() > now + SCHEDULE_LIMITS.maxDays * 86400_000)
+      return fail(`Schedule up to ${SCHEDULE_LIMITS.maxDays} days ahead`, 400)
+    const pending = (
+      await pool.query(
+        `select count(*)::int as n,
+           coalesce((select sum(length(f.data)) from scheduled_email_files f
+             join scheduled_emails s on s.id = f.scheduled_id
+             where s.user_id = $1 and s.status = 'pending'), 0)::bigint as bytes
+         from scheduled_emails where user_id = $1 and status = 'pending'`,
+        [user.id],
+      )
+    ).rows[0]
+    if (pending.n >= SCHEDULE_LIMITS.perUser)
+      return fail(`You can have ${SCHEDULE_LIMITS.perUser} scheduled emails at a time`, 429)
+    if (Number(pending.bytes) + sendBytes > SCHEDULE_LIMITS.bytesPerUser)
+      return fail('Scheduled attachments are over your storage limit', 429)
+    const row = (
+      await pool.query(
+        `insert into scheduled_emails (user_id, send_at, recipient_email, recipient_name, subject, body_html, signature_id)
+         values ($1,$2,$3,$4,$5,$6,$7) returning id`,
+        [user.id, when.toISOString(), to, toName || null, subject, safe, signatureId],
+      )
+    ).rows[0]
+    for (const a of attachments)
+      await pool.query(
+        'insert into scheduled_email_files (scheduled_id, name, mime, data) values ($1,$2,$3,$4)',
+        [row.id, a.filename, a.type, a.data],
+      )
+    return Response.json({ scheduled: true, id: row.id, sendAt: when.toISOString() })
   }
 
-  const id = crypto.randomBytes(9).toString('base64url')
-  await pool.query(
-    'insert into tracked_emails (id, user_id, subject, recipient_name, recipient_email) values ($1,$2,$3,$4,$5)',
-    [id, user.id, subject, toName || null, to],
-  )
-  const pixel = `<img src="${siteOrigin()}/t/${id}.gif" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px">`
-  const html = `${wrapBody(safe)}${signature ? `<br>${signature}` : ''}${pixel}`
-  const plain = `${text}${signature ? `\n\n-- \n${htmlToText(signature)}` : ''}`
-
-  try {
-    await gmailSend(
-      unseal(conn.refresh_token),
-      buildMime({ from: conn.email, to, toName, subject, html, text: plain, attachments }),
-    )
-  } catch (e) {
-    await pool.query('delete from tracked_emails where id = $1', [id])
-    if (e instanceof ReconnectError) {
-      await pool.query('delete from mail_connections where user_id = $1', [user.id])
-      return fail('Gmail access expired. Connect it again.', 409, { reconnect: true })
-    }
-    return fail((e as Error).message, 502)
-  }
-  await pool.query(
-    'update tracked_emails set sent_at = now(), body_html = $2, attachments = $3 where id = $1',
-    [
-      id,
-      `${wrapBody(safe)}${signature ? `<br>${signature}` : ''}`,
-      JSON.stringify(attachments.map((a) => ({ name: a.filename, size: a.data.length }))),
-    ],
-  )
+  const result = await deliver({
+    userId: user.id,
+    to,
+    toName,
+    subject,
+    safeHtml: safe,
+    signatureId,
+    attachments,
+  })
+  if ('error' in result)
+    return fail(result.error, result.status, result.reconnect ? { reconnect: true } : {})
+  const { id } = result
   return Response.json({ id })
 }
