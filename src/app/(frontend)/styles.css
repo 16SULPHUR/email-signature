@@ -2269,6 +2269,12 @@ td.tracker__actions > * {
   justify-content: space-between;
 }
 
+.compose__preview--static {
+  position: static;
+}
+.compose__preview--static .compose__frame--inline {
+  height: 360px;
+}
 .compose__frame--inline {
   height: 260px;
   min-height: 0;

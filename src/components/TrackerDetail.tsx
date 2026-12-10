@@ -114,7 +114,7 @@ export function TrackerDetail({ id }: { id: string }) {
       {detail.body_html && (
         <>
           <h2 className="tracker__heading">Message sent</h2>
-          <div className="panel compose__preview">
+          <div className="panel compose__preview compose__preview--static">
             <p className="hint">
               To {to} · {detail.subject}
               {detail.sent_at ? ` · sent ${new Date(detail.sent_at).toLocaleString()}` : ''}
@@ -123,7 +123,7 @@ export function TrackerDetail({ id }: { id: string }) {
               title="Sent message"
               sandbox=""
               srcDoc={`<body style="margin:20px;background:#fff">${detail.body_html}</body>`}
-              className="compose__frame"
+              className="compose__frame compose__frame--inline"
             />
             {!!detail.attachments?.length && (
               <ul className="compose__files">
