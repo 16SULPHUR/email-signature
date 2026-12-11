@@ -12,6 +12,7 @@ import {
 } from '@/lib/server/mail'
 import { deliver } from '@/lib/server/deliver'
 import { SCHEDULE_LIMITS } from '@/lib/server/schedule'
+import { ipHashOf } from '@/lib/server/tracking'
 
 function parseVars(raw: string) {
   const out: Record<string, string> = {}
@@ -137,6 +138,7 @@ export async function POST(req: Request) {
     safeHtml: safe,
     signatureId,
     attachments,
+    senderIp: ipHashOf(req),
   })
   if ('error' in result)
     return fail(result.error, result.status, result.reconnect ? { reconnect: true } : {})

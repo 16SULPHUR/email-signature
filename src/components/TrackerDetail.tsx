@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 
 import { TrackerNotice } from '@/components/TrackerNotice'
-import { api, type TrackedDetail, useSession } from '@/lib/client/api'
+import { api, type Stage, type TrackedDetail, useSession } from '@/lib/client/api'
 import { copyRich } from '@/lib/client/copy'
-import { ago, pixelHtml } from '@/lib/client/tracking'
+import { STAGES, ago, pixelHtml } from '@/lib/client/tracking'
 
 export function TrackerDetail({ id }: { id: string }) {
   const router = useRouter()
@@ -15,6 +15,7 @@ export function TrackerDetail({ id }: { id: string }) {
   const [detail, setDetail] = useState<TrackedDetail>()
   const [missing, setMissing] = useState(false)
   const [flash, setFlash] = useState('')
+  const [note, setNote] = useState<string>()
 
   const load = useCallback(
     () =>
@@ -44,7 +45,7 @@ export function TrackerDetail({ id }: { id: string }) {
     )
   if (!detail) return <div className="tracker" />
 
-  const counted = detail.opens.filter((o) => o.kind !== 'bot')
+  const counted = detail.opens.filter((o) => o.kind === 'open' || o.kind === 'proxy')
   const to = [detail.recipient_name, detail.recipient_email && `<${detail.recipient_email}>`]
     .filter(Boolean)
     .join(' ')
@@ -60,6 +61,11 @@ export function TrackerDetail({ id }: { id: string }) {
           </p>
         </div>
         <div className="tracker__actions">
+          {detail.recipient_email && (
+            <Link href={`/compose?followup=${detail.id}`} className="btn btn--primary">
+              Follow up
+            </Link>
+          )}
           <button
             type="button"
             className="btn"
@@ -111,6 +117,51 @@ export function TrackerDetail({ id }: { id: string }) {
         </div>
       </div>
 
+      <div className="panel tracker__outcome">
+        <div className="field">
+          <label htmlFor="td-stage">Outcome</label>
+          <select
+            id="td-stage"
+            className={`input tracker__stage${detail.stage ? ` tracker__stage--${detail.stage}` : ''}`}
+            value={detail.stage || ''}
+            onChange={async (e) => {
+              const stage = (e.target.value || null) as Stage | null
+              setDetail({ ...detail, stage })
+              await api.updateTracked(detail.id, { stage }).catch(() => load())
+            }}
+          >
+            <option value="">No reply yet</option>
+            {STAGES.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          {detail.stage_at && detail.stage && (
+            <span className="hint">Updated {ago(detail.stage_at)}</span>
+          )}
+        </div>
+        <div className="field field--wide">
+          <label htmlFor="td-note">Notes</label>
+          <textarea
+            id="td-note"
+            className="input"
+            rows={3}
+            maxLength={2000}
+            placeholder="Who replied, next steps, interview date…"
+            value={note ?? detail.note ?? ''}
+            onChange={(e) => setNote(e.target.value)}
+            onBlur={async () => {
+              if (note === undefined || note === (detail.note ?? '')) return
+              await api.updateTracked(detail.id, { note })
+              setDetail({ ...detail, note })
+              setFlash('Note saved')
+              setTimeout(() => setFlash(''), 2000)
+            }}
+          />
+        </div>
+      </div>
+
       {detail.body_html && (
         <>
           <h2 className="tracker__heading">Message sent</h2>
@@ -157,7 +208,10 @@ export function TrackerDetail({ id }: { id: string }) {
             </thead>
             <tbody>
               {detail.opens.map((o, i) => (
-                <tr key={i} className={o.kind === 'bot' ? 'tracker__muted' : undefined}>
+                <tr
+                  key={i}
+                  className={o.kind === 'bot' || o.kind === 'self' ? 'tracker__muted' : undefined}
+                >
                   <td data-label="When">{new Date(o.opened_at).toLocaleString()}</td>
                   <td data-label="Device">{o.device || 'Unknown'}</td>
                   <td data-label="Where">
@@ -166,9 +220,11 @@ export function TrackerDetail({ id }: { id: string }) {
                   <td data-label="Type">
                     {o.kind === 'bot'
                       ? 'Scanner (not counted)'
-                      : o.kind === 'proxy'
-                        ? 'Via Gmail proxy'
-                        : 'Direct'}
+                      : o.kind === 'self'
+                        ? 'You (not counted)'
+                        : o.kind === 'proxy'
+                          ? 'Via Gmail proxy'
+                          : 'Direct'}
                   </td>
                 </tr>
               ))}
@@ -178,7 +234,8 @@ export function TrackerDetail({ id }: { id: string }) {
       )}
       {counted.length < detail.opens.length && (
         <p className="hint">
-          Greyed rows are automated link scanners and are not counted as opens.
+          Greyed rows are not counted: automated scanners, and your own views (from your network, or
+          within a minute of sending).
         </p>
       )}
       <TrackerNotice />

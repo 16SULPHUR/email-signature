@@ -1,3 +1,5 @@
+import crypto from 'node:crypto'
+
 import { headers as getHeaders } from 'next/headers'
 
 import { getPayloadClient } from '@/lib/server/db'
@@ -7,6 +9,13 @@ export const TRACKING_LIMITS = {
   perUserPerHour: 50,
   opensPerEmail: 500,
   retentionDays: 180,
+}
+
+export const SELF_OPEN_SECONDS = 60
+
+export function ipHashOf(req: Request) {
+  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown'
+  return crypto.createHash('sha256').update(`${ip}:${process.env.PAYLOAD_SECRET}`).digest('hex').slice(0, 32)
 }
 
 const BOT = /bot|crawl|spider|scan|preview|barracuda|proofpoint|mimecast|headless|curl|python|go-http|slackbot|facebookexternalhit/i

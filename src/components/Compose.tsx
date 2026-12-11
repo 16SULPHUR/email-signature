@@ -8,7 +8,7 @@ import { BulkPanel, type BulkRow, mergeVars } from '@/components/BulkPanel'
 import { Dialog } from '@/components/Dialog'
 import { RichEditor } from '@/components/RichEditor'
 import { TrackerNotice } from '@/components/TrackerNotice'
-import { derivedVars } from '@/lib/client/outreach'
+import { derivedVars, mentionsAttachment } from '@/lib/client/outreach'
 import { ago } from '@/lib/client/tracking'
 import {
   api,
@@ -166,10 +166,17 @@ function ComposeInner() {
 
   if (!user) return null
 
+  const attachedCount =
+    picked.filter((id) => library.some((f) => f.id === id)).length + (bulk ? 0 : files.length)
+  const noAttachment = attachedCount === 0 && mentionsAttachment(subject, html)
+  const ATTACH_WARNING =
+    'Your message mentions an attachment, but nothing is attached. Attach a file under "Saved attachments" or edit the message.'
+
   const note = NOTES[params.get('mail') || '']
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (noAttachment && !window.confirm(`${ATTACH_WARNING}\n\nSend anyway?`)) return
     setBusy(true)
     setError('')
     try {
@@ -596,6 +603,7 @@ function ComposeInner() {
                   scheduledAt={scheduledAt}
                   preview={preview}
                   history={history}
+                  attachWarning={noAttachment ? ATTACH_WARNING : ''}
                 />
               )}
               <div className="field field--wide">
@@ -649,6 +657,7 @@ function ComposeInner() {
               attachment names) with its open history so you can see it later. Templates and saved
               files stay on your account until you delete them.
             </p>
+            {noAttachment && <p className="hint hint--warn">{ATTACH_WARNING}</p>}
             {error && <p className="error">{error}</p>}
             <div className="tracker__actions">
               {!bulk && (

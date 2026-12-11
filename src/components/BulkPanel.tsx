@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 
 import { api, type TrackedEmail } from '@/lib/client/api'
 import { parseTable } from '@/lib/client/csv'
-import { derivedVars, domainOf, guessEmails } from '@/lib/client/outreach'
+import { derivedVars, domainOf, mentionsAttachment } from '@/lib/client/outreach'
 import { ago } from '@/lib/client/tracking'
 
 import { Dialog } from './Dialog'
@@ -50,6 +50,7 @@ type Props = {
   scheduledAt?: string
   preview?: string
   history: TrackedEmail[]
+  attachWarning: string
 }
 
 export function BulkPanel(p: Props) {
@@ -59,7 +60,6 @@ export function BulkPanel(p: Props) {
   const stop = useRef(false)
   const [past, setPast] = useState<TrackedEmail[]>()
   const [editing, setEditing] = useState(false)
-  const [find, setFind] = useState({ first: '', last: '', domain: '' })
 
   const contacted = useMemo(() => {
     const m = new Map<string, string>()
@@ -80,18 +80,6 @@ export function BulkPanel(p: Props) {
     return [...contacted.keys()].filter(
       (e) => domainOf(e) === d && e !== r.email.trim().toLowerCase(),
     ).length
-  }
-  const guesses = guessEmails(find.first, find.last, find.domain)
-  const addGuesses = () => {
-    const have = new Set(p.rows.map((r) => r.email.toLowerCase()))
-    const name = `${find.first.trim()} ${find.last.trim()}`.trim()
-    const fresh = guesses.filter((g) => !have.has(g)).slice(0, MAX_ROWS - p.rows.length)
-    if (!fresh.length) return setNote('Those addresses are already in the table.')
-    p.setRows((rows) => [...rows, ...fresh.map((g) => blank(g, name))])
-    setNote(
-      `Added ${fresh.length} guessed address${fresh.length === 1 ? '' : 'es'}. Remove the ones you don't want: unknown addresses bounce, so keep to your best few.`,
-    )
-    setFind({ first: '', last: '', domain: find.domain })
   }
 
   const columns = [
@@ -215,6 +203,7 @@ export function BulkPanel(p: Props) {
     p.setRows((rows) => rows.map((r, j) => (j === i ? { ...r, ...change } : r)))
 
   const run = async () => {
+    if (p.attachWarning && !window.confirm(`${p.attachWarning}\n\nSend anyway?`)) return
     stop.current = false
     setRunning(true)
     setNote('')
@@ -319,45 +308,6 @@ export function BulkPanel(p: Props) {
               Each column becomes a variable, e.g. {'{{company}}'}. Up to {MAX_ROWS} rows.
             </span>
           </div>
-        </details>
-        <details className="bulk__import" open={p.rows.length === 0}>
-          <summary>Guess an email address</summary>
-          <p className="hint">
-            Know the person and company but not the address? Enter them and we add the usual
-            patterns.
-          </p>
-          <div className="bulk__find">
-            <input
-              className="input"
-              aria-label="First name"
-              placeholder="First name"
-              value={find.first}
-              onChange={(e) => setFind({ ...find, first: e.target.value })}
-            />
-            <input
-              className="input"
-              aria-label="Last name"
-              placeholder="Last name"
-              value={find.last}
-              onChange={(e) => setFind({ ...find, last: e.target.value })}
-            />
-            <input
-              className="input"
-              aria-label="Company domain"
-              placeholder="company.com"
-              value={find.domain}
-              onChange={(e) => setFind({ ...find, domain: e.target.value })}
-            />
-            <button
-              type="button"
-              className="btn"
-              disabled={!guesses.length || p.rows.length >= MAX_ROWS}
-              onClick={addGuesses}
-            >
-              Add {guesses.length || ''} guess{guesses.length === 1 ? '' : 'es'}
-            </button>
-          </div>
-          {guesses.length > 0 && <p className="hint">{guesses.join(', ')}</p>}
         </details>
         {note && <p className="hint">{note}</p>}
         {p.rows.some((r) => repeat(r)) && (

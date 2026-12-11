@@ -42,6 +42,8 @@ export default function PrivacyPage() {
           delete that tracked email, its tracking data or your account. You can revoke access at any time
           from the compose page or your Google account. If you schedule an email, we keep its recipient, subject,
           message and any attachments until it is sent or you cancel it; attachments are deleted once it is sent.
+          We also keep a hashed form of your IP address with each email you send, so views from your own network are
+          not counted as opens, and any outcome or notes you add to a sent email.
         </li>
         <li>
           <strong>Email templates and saved attachments</strong>, only if you save them while signed in. A template

@@ -23,6 +23,7 @@ export type Delivery = {
   safeHtml: string
   signatureId: number | null
   attachments: MailAttachment[]
+  senderIp?: string
 }
 
 export type DeliveryResult = { id: string } | { error: string; status: number; reconnect?: boolean }
@@ -70,8 +71,8 @@ export async function deliver(d: Delivery): Promise<DeliveryResult> {
 
   const id = crypto.randomBytes(9).toString('base64url')
   await pool.query(
-    'insert into tracked_emails (id, user_id, subject, recipient_name, recipient_email) values ($1,$2,$3,$4,$5)',
-    [id, d.userId, d.subject, d.toName || null, d.to],
+    'insert into tracked_emails (id, user_id, subject, recipient_name, recipient_email, sender_ip) values ($1,$2,$3,$4,$5,$6)',
+    [id, d.userId, d.subject, d.toName || null, d.to, d.senderIp || null],
   )
   const bodyHtml = `${wrapBody(d.safeHtml)}${signature ? `<br>${signature}` : ''}`
   const pixel = `<img src="${siteOrigin()}/t/${id}.gif" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px">`
