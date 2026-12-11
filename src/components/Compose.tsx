@@ -8,11 +8,14 @@ import { BulkPanel, type BulkRow, mergeVars } from '@/components/BulkPanel'
 import { Dialog } from '@/components/Dialog'
 import { RichEditor } from '@/components/RichEditor'
 import { TrackerNotice } from '@/components/TrackerNotice'
+import { derivedVars } from '@/lib/client/outreach'
+import { ago } from '@/lib/client/tracking'
 import {
   api,
   type MailFile,
   type MailTemplate,
   type SavedSignature,
+  type TrackedEmail,
   useSession,
 } from '@/lib/client/api'
 
@@ -55,6 +58,7 @@ function ComposeInner() {
   const [selected, setSelected] = useState(0)
   const [sent, setSent] = useState<{ id: string; to: string; sendAt?: string }>()
   const [when, setWhen] = useState('')
+  const [history, setHistory] = useState<TrackedEmail[]>([])
   const subjectRef = useRef<HTMLInputElement>(null)
   const scheduledAt =
     when && !Number.isNaN(new Date(when).getTime()) ? new Date(when).toISOString() : undefined
@@ -81,7 +85,42 @@ function ComposeInner() {
       .listMailFiles()
       .then((r) => setLibrary(r.docs))
       .catch(() => {})
+    api
+      .listTracked()
+      .then((r) => setHistory(r.docs))
+      .catch(() => {})
   }, [user, router])
+
+  const followed = useRef(false)
+  const followup = params.get('followup')
+  useEffect(() => {
+    if (!followup || followed.current || !history.length) return
+    followed.current = true
+    /* eslint-disable react-hooks/set-state-in-effect */
+    const ids = new Set(followup.split(',').slice(0, 50))
+    const picks = history.filter((h) => ids.has(h.id) && h.recipient_email)
+    if (!picks.length) return
+    setSubject(`Re: ${picks[0].subject.replace(/^(re:\s*)+/i, '')}`.slice(0, 300))
+    setHtml(
+      '<p>Hi {{first_name}},</p><p>I wanted to follow up on my earlier email in case it got buried. I would love to hear whether there is a fit, and I am happy to share anything else that helps.</p><p>Thank you for your time.</p>',
+    )
+    setEditorKey((k) => k + 1)
+    if (picks.length === 1) {
+      setTo(picks[0].recipient_email!)
+      setToName(picks[0].recipient_name || '')
+    } else {
+      setMode('bulk')
+      setRows(
+        picks.map((h) => ({
+          email: h.recipient_email!,
+          name: h.recipient_name || '',
+          vars: (h.recipient_name ? { name: h.recipient_name } : {}) as Record<string, string>,
+          state: 'idle' as const,
+        })),
+      )
+    }
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [followup, history])
 
   const columns = useMemo(() => Object.keys(rows[0]?.vars || {}), [rows])
   const names = useMemo(() => {
@@ -91,12 +130,25 @@ function ComposeInner() {
   const bulk = mode === 'bulk'
   const previewRow = bulk ? rows[selected] : undefined
   const previewVars = useMemo(
-    () => (previewRow ? mergeVars(vars, previewRow.vars) : vars),
-    [vars, previewRow],
+    () =>
+      previewRow
+        ? mergeVars(vars, previewRow.vars, derivedVars(previewRow.email, previewRow.name))
+        : mergeVars(vars, {}, derivedVars(to, toName)),
+    [vars, previewRow, to, toName],
   )
+  const earlier = useMemo(() => {
+    const e = to.trim().toLowerCase()
+    return e ? history.find((h) => (h.recipient_email || '').toLowerCase() === e) : undefined
+  }, [to, history])
   const pickerVars = useMemo(
     () => [
-      ...new Set([...columns.filter((c) => !['email'].includes(c)), 'name', 'company', 'role']),
+      ...new Set([
+        ...columns.filter((c) => !['email'].includes(c)),
+        'name',
+        'first_name',
+        'company',
+        'role',
+      ]),
     ],
     [columns],
   )
@@ -131,7 +183,7 @@ function ComposeInner() {
         html,
         signatureId: sigId,
         files,
-        vars,
+        vars: previewVars,
         savedFileIds: picked,
         scheduledAt,
       })
@@ -382,6 +434,12 @@ function ComposeInner() {
                       value={to}
                       onChange={(e) => setTo(e.target.value)}
                     />
+                    {earlier && (
+                      <p className="hint hint--warn">
+                        You emailed this address {ago(earlier.created_at)}: &ldquo;{earlier.subject}
+                        &rdquo;. <Link href={`/track/${earlier.id}`}>View</Link>
+                      </p>
+                    )}
                   </div>
                   <div className="field">
                     <label htmlFor="cp-name">Recipient name (optional)</label>
@@ -537,6 +595,7 @@ function ComposeInner() {
                   onReconnect={() => setStatus((st) => st && { ...st, email: null })}
                   scheduledAt={scheduledAt}
                   preview={preview}
+                  history={history}
                 />
               )}
               <div className="field field--wide">
