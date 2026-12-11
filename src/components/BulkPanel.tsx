@@ -1,9 +1,11 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
 import { api, type TrackedEmail } from '@/lib/client/api'
 import { parseTable } from '@/lib/client/csv'
+import { derivedVars, domainOf, guessEmails } from '@/lib/client/outreach'
+import { ago } from '@/lib/client/tracking'
 
 import { Dialog } from './Dialog'
 
@@ -15,8 +17,13 @@ export type BulkRow = {
   error?: string
 }
 
-export function mergeVars(shared: Record<string, string>, row: Record<string, string>) {
-  const out = { ...shared }
+export function mergeVars(
+  shared: Record<string, string>,
+  row: Record<string, string>,
+  derived: Record<string, string> = {},
+) {
+  const out = { ...derived }
+  for (const [k, v] of Object.entries(shared)) if (v.trim()) out[k] = v
   for (const [k, v] of Object.entries(row)) if (v.trim()) out[k] = v
   return out
 }
@@ -42,6 +49,7 @@ type Props = {
   onReconnect: () => void
   scheduledAt?: string
   preview?: string
+  history: TrackedEmail[]
 }
 
 export function BulkPanel(p: Props) {
@@ -51,6 +59,40 @@ export function BulkPanel(p: Props) {
   const stop = useRef(false)
   const [past, setPast] = useState<TrackedEmail[]>()
   const [editing, setEditing] = useState(false)
+  const [find, setFind] = useState({ first: '', last: '', domain: '' })
+
+  const contacted = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const d of p.history) {
+      const e = (d.recipient_email || '').toLowerCase()
+      if (e && !m.has(e)) m.set(e, d.created_at)
+    }
+    return m
+  }, [p.history])
+  const rowVars = (r: BulkRow) => mergeVars(p.shared, r.vars, derivedVars(r.email, r.name))
+  const repeat = (r: BulkRow) => {
+    const at = contacted.get(r.email.trim().toLowerCase())
+    return at ? `Already emailed ${ago(at)}` : ''
+  }
+  const sameDomain = (r: BulkRow) => {
+    const d = domainOf(r.email.trim())
+    if (!d) return 0
+    return [...contacted.keys()].filter(
+      (e) => domainOf(e) === d && e !== r.email.trim().toLowerCase(),
+    ).length
+  }
+  const guesses = guessEmails(find.first, find.last, find.domain)
+  const addGuesses = () => {
+    const have = new Set(p.rows.map((r) => r.email.toLowerCase()))
+    const name = `${find.first.trim()} ${find.last.trim()}`.trim()
+    const fresh = guesses.filter((g) => !have.has(g)).slice(0, MAX_ROWS - p.rows.length)
+    if (!fresh.length) return setNote('Those addresses are already in the table.')
+    p.setRows((rows) => [...rows, ...fresh.map((g) => blank(g, name))])
+    setNote(
+      `Added ${fresh.length} guessed address${fresh.length === 1 ? '' : 'es'}. Remove the ones you don't want: unknown addresses bounce, so keep to your best few.`,
+    )
+    setFind({ first: '', last: '', domain: find.domain })
+  }
 
   const columns = [
     ...new Set(['name', ...p.variables, ...p.rows.flatMap((r) => Object.keys(r.vars))]),
@@ -148,7 +190,7 @@ export function BulkPanel(p: Props) {
   }
 
   const missing = (row: BulkRow) => {
-    const vars = mergeVars(p.shared, row.vars)
+    const vars = rowVars(row)
     const names = new Set(
       [...`${p.subject} ${p.html.replace(/<[^>]+>/g, ' ')}`.matchAll(PLACEHOLDER)].map((m) =>
         m[1].trim().toLowerCase(),
@@ -191,7 +233,7 @@ export function BulkPanel(p: Props) {
           html: p.html,
           signatureId: p.sigId,
           files: [],
-          vars: mergeVars(p.shared, row.vars),
+          vars: rowVars(row),
           savedFileIds: p.picked,
           scheduledAt: p.scheduledAt,
         })
@@ -278,7 +320,64 @@ export function BulkPanel(p: Props) {
             </span>
           </div>
         </details>
+        <details className="bulk__import" open={p.rows.length === 0}>
+          <summary>Guess an email address</summary>
+          <p className="hint">
+            Know the person and company but not the address? Enter them and we add the usual
+            patterns.
+          </p>
+          <div className="bulk__find">
+            <input
+              className="input"
+              aria-label="First name"
+              placeholder="First name"
+              value={find.first}
+              onChange={(e) => setFind({ ...find, first: e.target.value })}
+            />
+            <input
+              className="input"
+              aria-label="Last name"
+              placeholder="Last name"
+              value={find.last}
+              onChange={(e) => setFind({ ...find, last: e.target.value })}
+            />
+            <input
+              className="input"
+              aria-label="Company domain"
+              placeholder="company.com"
+              value={find.domain}
+              onChange={(e) => setFind({ ...find, domain: e.target.value })}
+            />
+            <button
+              type="button"
+              className="btn"
+              disabled={!guesses.length || p.rows.length >= MAX_ROWS}
+              onClick={addGuesses}
+            >
+              Add {guesses.length || ''} guess{guesses.length === 1 ? '' : 'es'}
+            </button>
+          </div>
+          {guesses.length > 0 && <p className="hint">{guesses.join(', ')}</p>}
+        </details>
         {note && <p className="hint">{note}</p>}
+        {p.rows.some((r) => repeat(r)) && (
+          <div className="compose__attach">
+            <span className="hint hint--warn">
+              {p.rows.filter((r) => repeat(r) && r.state !== 'sent').length} recipients were already
+              emailed.
+            </span>
+            <button
+              type="button"
+              className="btn btn--sm"
+              disabled={running}
+              onClick={() =>
+                p.setRows((rows) => rows.filter((r) => r.state === 'sent' || !repeat(r)))
+              }
+            >
+              Remove them
+            </button>
+          </div>
+        )}
         <div className="compose__attach">
           <button
             type="button"
@@ -365,6 +464,9 @@ export function BulkPanel(p: Props) {
                               className="input"
                               aria-label={`${c} for row ${i + 1}`}
                               disabled={running || r.state === 'sent'}
+                              placeholder={
+                                c === 'email' ? '' : derivedVars(r.email, r.name)[c] || ''
+                              }
                               value={c === 'email' ? r.email : r.vars[c] || ''}
                               onChange={(e) => setCell(i, c, e.target.value)}
                               onPaste={(e) => pasteGrid(e, i, j)}
@@ -378,7 +480,15 @@ export function BulkPanel(p: Props) {
                               ? 'Sending…'
                               : r.state === 'failed'
                                 ? `Failed: ${r.error}`
-                                : issue || 'Ready'}
+                                : issue ||
+                                  [
+                                    repeat(r) || 'Ready',
+                                    !repeat(r) && sameDomain(r)
+                                      ? `${sameDomain(r)} already emailed at this company`
+                                      : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
                         </td>
                         <td>
                           <button

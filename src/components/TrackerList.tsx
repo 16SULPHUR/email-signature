@@ -9,7 +9,9 @@ import { api, type ScheduledEmail, type TrackedEmail, useSession } from '@/lib/c
 import { copyRich } from '@/lib/client/copy'
 import { ago, pixelHtml, recipientOf } from '@/lib/client/tracking'
 
-type Filter = 'all' | 'opened' | 'waiting'
+type Filter = 'all' | 'opened' | 'waiting' | 'followup'
+
+const FOLLOWUP_DAYS = 3
 type Sort = 'sent' | 'sent_old' | 'last_opened' | 'first_opened' | 'opens'
 
 const SORTS: { id: Sort; label: string }[] = [
@@ -43,6 +45,7 @@ export function TrackerList() {
   const [pageSize, setPageSize] = useState(25)
   const [scheduled, setScheduled] = useState<ScheduledEmail[]>([])
   const [flash, setFlash] = useState('')
+  const [now] = useState(() => Date.now())
 
   const load = useCallback(() => {
     api
@@ -63,16 +66,42 @@ export function TrackerList() {
     return () => clearInterval(timer)
   }, [user, router, load])
 
+  const due = useMemo(() => {
+    const latest = new Map<string, TrackedEmail>()
+    for (const t of items || []) {
+      const e = (t.recipient_email || '').toLowerCase()
+      const prev = latest.get(e)
+      if (e && (!prev || time(t.created_at) > time(prev.created_at))) latest.set(e, t)
+    }
+    const cutoff = now - FOLLOWUP_DAYS * 86400000
+    return new Set(
+      (items || [])
+        .filter(
+          (t) =>
+            t.recipient_email &&
+            latest.get(t.recipient_email.toLowerCase())?.id === t.id &&
+            time(t.created_at) < cutoff &&
+            !/^re:/i.test(t.subject),
+        )
+        .map((t) => t.id),
+    )
+  }, [items, now])
+
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     return (items || [])
       .filter(
         (t) =>
-          (filter === 'all' || (filter === 'opened' ? t.open_count > 0 : t.open_count === 0)) &&
+          (filter === 'all' ||
+            (filter === 'followup'
+              ? due.has(t.id)
+              : filter === 'opened'
+                ? t.open_count > 0
+                : t.open_count === 0)) &&
           (!q || `${t.subject} ${t.recipient_name} ${t.recipient_email}`.toLowerCase().includes(q)),
       )
       .sort(COMPARE[sort])
-  }, [items, filter, query, sort])
+  }, [items, filter, query, sort, due])
 
   const pages = Math.max(1, Math.ceil(shown.length / pageSize))
   const current = Math.min(page, pages)
@@ -125,6 +154,10 @@ export function TrackerList() {
           <span className="tracker__stat">{total - opened}</span>
           <span className="hint">Not opened</span>
         </div>
+        <div className="panel">
+          <span className="tracker__stat">{due.size}</span>
+          <span className="hint">Due a follow-up</span>
+        </div>
       </div>
 
       <TrackerNotice />
@@ -132,7 +165,7 @@ export function TrackerList() {
       {items && total > 0 && (
         <div className="tracker__toolbar">
           <div className="chips chips--sm">
-            {(['all', 'opened', 'waiting'] as Filter[]).map((f) => (
+            {(['all', 'opened', 'waiting', 'followup'] as Filter[]).map((f) => (
               <button
                 key={f}
                 type="button"
@@ -142,7 +175,13 @@ export function TrackerList() {
                   setPage(1)
                 }}
               >
-                {f === 'all' ? 'All' : f === 'opened' ? 'Opened' : 'Not opened'}
+                {f === 'all'
+                  ? 'All'
+                  : f === 'opened'
+                    ? 'Opened'
+                    : f === 'waiting'
+                      ? 'Not opened'
+                      : `Follow up (${due.size})`}
               </button>
             ))}
           </div>
@@ -174,6 +213,25 @@ export function TrackerList() {
         </div>
       )}
       {flash && <p className="hint">{flash}</p>}
+      {filter === 'followup' && (
+        <div className="tracker__followup">
+          <p className="hint">
+            Emails sent {FOLLOWUP_DAYS}+ days ago where you have not written to that person since.
+            Sigrio cannot see replies, so skip anyone who already answered.
+          </p>
+          {shown.length > 0 && (
+            <Link
+              href={`/compose?followup=${shown
+                .slice(0, 50)
+                .map((t) => t.id)
+                .join(',')}`}
+              className="btn btn--primary btn--sm"
+            >
+              Follow up with {Math.min(shown.length, 50)}
+            </Link>
+          )}
+        </div>
+      )}
 
       {scheduled.length > 0 && (
         <>
@@ -288,6 +346,14 @@ export function TrackerList() {
                     <Link href={`/track/${t.id}`} className="btn btn--sm">
                       Details
                     </Link>
+                    {t.recipient_email && (
+                      <Link
+                        href={`/compose?followup=${t.id}`}
+                        className={`btn btn--sm${due.has(t.id) ? ' btn--primary' : ''}`}
+                      >
+                        Follow up
+                      </Link>
+                    )}
                     <button type="button" className="btn btn--sm" onClick={() => copy(t.id)}>
                       Copy pixel
                     </button>

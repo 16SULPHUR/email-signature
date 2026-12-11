@@ -2290,3 +2290,29 @@ td.tracker__actions > * {
 .tracker__pager > select {
   width: auto;
 }
+
+.bulk__find {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.tracker__followup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0 12px;
+}
+
+.tracker__followup .hint {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .bulk__find {
+    grid-template-columns: 1fr;
+  }
+}
