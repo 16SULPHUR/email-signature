@@ -2291,12 +2291,6 @@ td.tracker__actions > * {
   width: auto;
 }
 
-.bulk__find {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-  gap: 8px;
-  margin: 8px 0;
-}
 
 .tracker__followup {
   display: flex;
@@ -2311,8 +2305,68 @@ td.tracker__actions > * {
   margin: 0;
 }
 
+.tracker__stage {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 4px 6px;
+  min-width: 120px;
+}
+
+.tracker__stage--replied,
+.tracker__stage--interview,
+.tracker__stage--offer {
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+.tracker__stage--rejected {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.tracker__stage--closed {
+  opacity: 0.6;
+}
+
+.tracker__insight {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 20px;
+  align-items: end;
+}
+
+.tracker__insight p {
+  margin: 6px 0 0;
+}
+
+.tracker__hours {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 64px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.tracker__hours span {
+  flex: 1;
+  min-height: 1px;
+  background: var(--accent);
+}
+
 @media (max-width: 640px) {
-  .bulk__find {
+  .tracker__insight {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tracker__outcome {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (max-width: 640px) {
+  .tracker__outcome {
     grid-template-columns: 1fr;
   }
 }

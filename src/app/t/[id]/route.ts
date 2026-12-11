@@ -1,20 +1,29 @@
-import crypto from 'node:crypto'
 import { after } from 'next/server'
 
 import { getPool } from '@/lib/server/db'
-import { TRACKING_LIMITS, classifyOpen } from '@/lib/server/tracking'
+import { SELF_OPEN_SECONDS, TRACKING_LIMITS, classifyOpen, ipHashOf } from '@/lib/server/tracking'
 
 const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
 
 async function record(id: string, req: Request) {
   const pool = await getPool()
   const ua = (req.headers.get('user-agent') || '').slice(0, 400)
-  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown'
-  const ipHash = crypto.createHash('sha256').update(`${ip}:${process.env.PAYLOAD_SECRET}`).digest('hex').slice(0, 32)
-  const { kind, device } = classifyOpen(ua)
+  const ipHash = ipHashOf(req)
+  const classified = classifyOpen(ua)
+  const { device } = classified
 
-  const email = await pool.query('select open_count from tracked_emails where id = $1', [id])
-  if (!email.rows[0] || email.rows[0].open_count >= TRACKING_LIMITS.opensPerEmail) return
+  const email = await pool.query(
+    `select open_count, sender_ip,
+       now() - coalesce(sent_at, created_at) < make_interval(secs => $2) as fresh
+     from tracked_emails where id = $1`,
+    [id, SELF_OPEN_SECONDS],
+  )
+  const row = email.rows[0]
+  if (!row || row.open_count >= TRACKING_LIMITS.opensPerEmail) return
+  const kind =
+    classified.kind !== 'bot' && (row.fresh || (row.sender_ip && row.sender_ip === ipHash))
+      ? 'self'
+      : classified.kind
 
   const dup = await pool.query(
     `select 1 from email_opens where tracked_id = $1 and ip_hash = $2 and device = $3
@@ -32,7 +41,7 @@ async function record(id: string, req: Request) {
     'insert into email_opens (tracked_id, ip_hash, kind, device, country, city) values ($1,$2,$3,$4,$5,$6)',
     [id, ipHash, kind, device, country, city],
   )
-  if (kind !== 'bot') {
+  if (kind !== 'bot' && kind !== 'self') {
     await pool.query(
       `update tracked_emails set open_count = open_count + 1,
        first_opened_at = coalesce(first_opened_at, now()), last_opened_at = now() where id = $1`,

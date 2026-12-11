@@ -8,7 +8,8 @@ export async function GET() {
   if (!user) return Response.json({ error: 'Log in first' }, { status: 401 })
   const pool = await getPool()
   const { rows } = await pool.query(
-    `select id, subject, recipient_name, recipient_email, open_count, first_opened_at, last_opened_at, created_at
+    `select id, subject, recipient_name, recipient_email, open_count, first_opened_at, last_opened_at, created_at,
+       stage, note, stage_at
      from tracked_emails where user_id = $1 order by created_at desc limit 200`,
     [user.id],
   )

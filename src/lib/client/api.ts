@@ -196,6 +196,17 @@ export const api = {
     fetch(`/api/mail/files?id=${id}`, { method: 'DELETE', credentials: 'include' }).then((r) =>
       json(r),
     ),
+  updateTracked: (id: string, body: { stage?: Stage | null; note?: string }) =>
+    fetch(`/tracked/${id}`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then((r) => json<{ ok: true }>(r)),
+  openTimes: () =>
+    fetch('/tracked/insights', { credentials: 'include' }).then((r) =>
+      json<{ docs: { sent: string; opened: string }[] }>(r),
+    ),
   deleteTracked: (id: string) =>
     fetch(`/tracked/${id}`, { method: 'DELETE', credentials: 'include' }).then((r) => json(r)),
   trackCopy: (template: string, kind: 'rich' | 'html' | 'download') =>
@@ -258,7 +269,12 @@ export type TrackedEmail = {
   first_opened_at: string | null
   last_opened_at: string | null
   created_at: string
+  stage: Stage | null
+  note: string | null
+  stage_at: string | null
 }
+
+export type Stage = 'replied' | 'interview' | 'offer' | 'rejected' | 'closed'
 
 export type ScheduledEmail = {
   id: number
@@ -277,7 +293,7 @@ export type TrackedDetail = TrackedEmail & {
   attachments: { name: string; size: number }[] | null
   opens: {
     opened_at: string
-    kind: 'open' | 'proxy' | 'bot'
+    kind: 'open' | 'proxy' | 'bot' | 'self'
     device: string | null
     country: string | null
     city: string | null

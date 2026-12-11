@@ -5,11 +5,24 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { TrackerNotice } from '@/components/TrackerNotice'
-import { api, type ScheduledEmail, type TrackedEmail, useSession } from '@/lib/client/api'
+import {
+  api,
+  type ScheduledEmail,
+  type Stage,
+  type TrackedEmail,
+  useSession,
+} from '@/lib/client/api'
 import { copyRich } from '@/lib/client/copy'
-import { ago, pixelHtml, recipientOf } from '@/lib/client/tracking'
+import {
+  STAGES,
+  ago,
+  isResponse,
+  openInsights,
+  pixelHtml,
+  recipientOf,
+} from '@/lib/client/tracking'
 
-type Filter = 'all' | 'opened' | 'waiting' | 'followup'
+type Filter = 'all' | 'opened' | 'waiting' | 'followup' | 'responses'
 
 const FOLLOWUP_DAYS = 3
 type Sort = 'sent' | 'sent_old' | 'last_opened' | 'first_opened' | 'opens'
@@ -46,11 +59,16 @@ export function TrackerList() {
   const [scheduled, setScheduled] = useState<ScheduledEmail[]>([])
   const [flash, setFlash] = useState('')
   const [now] = useState(() => Date.now())
+  const [times, setTimes] = useState<{ sent: string; opened: string }[]>([])
 
   const load = useCallback(() => {
     api
       .listTracked()
       .then((r) => setItems(r.docs))
+      .catch(() => {})
+    api
+      .openTimes()
+      .then((r) => setTimes(r.docs))
       .catch(() => {})
     api
       .listScheduled()
@@ -81,6 +99,7 @@ export function TrackerList() {
             t.recipient_email &&
             latest.get(t.recipient_email.toLowerCase())?.id === t.id &&
             time(t.created_at) < cutoff &&
+            !t.stage &&
             !/^re:/i.test(t.subject),
         )
         .map((t) => t.id),
@@ -95,9 +114,11 @@ export function TrackerList() {
           (filter === 'all' ||
             (filter === 'followup'
               ? due.has(t.id)
-              : filter === 'opened'
-                ? t.open_count > 0
-                : t.open_count === 0)) &&
+              : filter === 'responses'
+                ? isResponse(t.stage)
+                : filter === 'opened'
+                  ? t.open_count > 0
+                  : t.open_count === 0)) &&
           (!q || `${t.subject} ${t.recipient_name} ${t.recipient_email}`.toLowerCase().includes(q)),
       )
       .sort(COMPARE[sort])
@@ -111,6 +132,13 @@ export function TrackerList() {
 
   const opened = items?.filter((t) => t.open_count > 0).length ?? 0
   const total = items?.length ?? 0
+  const responses = items?.filter((t) => isResponse(t.stage)).length ?? 0
+  const insights = openInsights(times)
+
+  const setStage = async (id: string, stage: Stage | null) => {
+    setItems((list) => list?.map((t) => (t.id === id ? { ...t, stage } : t)))
+    await api.updateTracked(id, { stage }).catch(() => load())
+  }
 
   const copy = async (id: string) => {
     await copyRich(pixelHtml(id))
@@ -158,14 +186,48 @@ export function TrackerList() {
           <span className="tracker__stat">{due.size}</span>
           <span className="hint">Due a follow-up</span>
         </div>
+        <div className="panel">
+          <span className="tracker__stat">
+            {responses}
+            {total > 0 && <small className="hint"> {Math.round((responses / total) * 100)}%</small>}
+          </span>
+          <span className="hint">Replies</span>
+        </div>
       </div>
+
+      {insights && (
+        <div className="panel tracker__insight">
+          <div>
+            <span className="field__label">Best time to send</span>
+            <p>
+              Your emails are opened most on <strong>{insights.days.join(' and ')}</strong>, between{' '}
+              <strong>{insights.window}</strong>. Half are opened within{' '}
+              <strong>{insights.median}</strong> of sending, and {insights.sameDay}% on the same
+              day.
+            </p>
+            <p className="hint">
+              Based on the first open of {insights.count} emails, in your time zone. Use Send later
+              in Compose to land in that window.
+            </p>
+          </div>
+          <div className="tracker__hours" aria-hidden>
+            {insights.byHour.map((n, h) => (
+              <span
+                key={h}
+                style={{ height: `${(n / Math.max(...insights.byHour)) * 100}%` }}
+                title={`${h}:00 · ${n}`}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       <TrackerNotice />
 
       {items && total > 0 && (
         <div className="tracker__toolbar">
           <div className="chips chips--sm">
-            {(['all', 'opened', 'waiting', 'followup'] as Filter[]).map((f) => (
+            {(['all', 'opened', 'waiting', 'followup', 'responses'] as Filter[]).map((f) => (
               <button
                 key={f}
                 type="button"
@@ -181,7 +243,9 @@ export function TrackerList() {
                     ? 'Opened'
                     : f === 'waiting'
                       ? 'Not opened'
-                      : `Follow up (${due.size})`}
+                      : f === 'followup'
+                        ? `Follow up (${due.size})`
+                        : `Replies (${responses})`}
               </button>
             ))}
           </div>
@@ -216,8 +280,9 @@ export function TrackerList() {
       {filter === 'followup' && (
         <div className="tracker__followup">
           <p className="hint">
-            Emails sent {FOLLOWUP_DAYS}+ days ago where you have not written to that person since.
-            Sigrio cannot see replies, so skip anyone who already answered.
+            Emails sent {FOLLOWUP_DAYS}+ days ago with no status set, where you have not written to
+            that person since. Sigrio cannot see replies: set a status on anyone who answered and
+            they drop off this list.
           </p>
           {shown.length > 0 && (
             <Link
@@ -317,6 +382,7 @@ export function TrackerList() {
                 <th>Email</th>
                 <th>Recipient</th>
                 <th>Status</th>
+                <th>Outcome</th>
                 <th>Last opened</th>
                 <th>Sent</th>
                 <th aria-label="Actions" />
@@ -339,6 +405,21 @@ export function TrackerList() {
                     >
                       {t.open_count ? `Opened ×${t.open_count}` : 'Not opened'}
                     </span>
+                  </td>
+                  <td data-label="Outcome">
+                    <select
+                      className={`input input--sm tracker__stage${t.stage ? ` tracker__stage--${t.stage}` : ''}`}
+                      aria-label={`Outcome for ${t.subject}`}
+                      value={t.stage || ''}
+                      onChange={(e) => setStage(t.id, (e.target.value || null) as Stage | null)}
+                    >
+                      <option value="">No reply yet</option>
+                      {STAGES.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
                   </td>
                   <td data-label="Last opened">{t.last_opened_at ? ago(t.last_opened_at) : '·'}</td>
                   <td data-label="Sent">{ago(t.created_at)}</td>

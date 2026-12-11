@@ -8,6 +8,7 @@ import * as migration_20261124_mail_compose from './20261124_mail_compose'
 import * as migration_20261204_mail_templates from './20261204_mail_templates'
 import * as migration_20261209_sent_body from './20261209_sent_body'
 import * as migration_20261210_scheduled_emails from './20261210_scheduled_emails'
+import * as migration_20261212_application_stage from './20261212_application_stage'
 
 export const migrations = [
   {
@@ -59,5 +60,10 @@ export const migrations = [
     up: migration_20261210_scheduled_emails.up,
     down: migration_20261210_scheduled_emails.down,
     name: '20261210_scheduled_emails',
+  },
+  {
+    up: migration_20261212_application_stage.up,
+    down: migration_20261212_application_stage.down,
+    name: '20261212_application_stage',
   },
 ]

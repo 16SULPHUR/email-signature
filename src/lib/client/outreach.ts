@@ -48,29 +48,7 @@ export function derivedVars(email: string, name: string) {
   return out
 }
 
-export function guessEmails(first: string, last: string, domain: string) {
-  const f = clean(first)
-  const l = clean(last)
-  const d = domain
-    .trim()
-    .toLowerCase()
-    .replace(/^.*@/, '')
-    .replace(/^https?:\/\//, '')
-    .replace(/^www\./, '')
-    .replace(/[/?#].*$/, '')
-  if (!f || !d.includes('.')) return []
-  const locals = l
-    ? [
-        f,
-        `${f}.${l}`,
-        `${f}${l}`,
-        `${f[0]}${l}`,
-        `${f[0]}.${l}`,
-        `${f}_${l}`,
-        `${f}${l[0]}`,
-        l,
-        `${l}.${f}`,
-      ]
-    : [f]
-  return [...new Set(locals)].map((x) => `${x}@${d}`)
-}
+const ATTACH = /\b(attach(ed|ing|ment|ments)?|enclosed|please find)\b/i
+
+export const mentionsAttachment = (subject: string, html: string) =>
+  ATTACH.test(`${subject} ${html.replace(/<[^>]+>/g, ' ')}`)
