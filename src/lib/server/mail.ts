@@ -96,6 +96,7 @@ export async function exchangeCode(code: string) {
 }
 
 export class ReconnectError extends Error {}
+export class TransientError extends Error {}
 
 async function accessToken(refreshToken: string) {
   const { ok, body } = await tokenRequest({
@@ -193,12 +194,18 @@ export function buildMime(o: {
 }
 
 export async function gmailSend(refreshToken: string, mime: string) {
-  const token = await accessToken(refreshToken)
-  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw: Buffer.from(mime).toString('base64url') }),
-  })
+  let res: Response
+  try {
+    const token = await accessToken(refreshToken)
+    res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw: Buffer.from(mime).toString('base64url') }),
+    })
+  } catch (e) {
+    if (e instanceof ReconnectError) throw e
+    throw new TransientError('Could not reach Gmail')
+  }
   if (res.ok) return
   const err = (await res.json().catch(() => ({}))).error || {}
   const reasons = JSON.stringify(err.details || err.errors || '')
@@ -210,6 +217,12 @@ export async function gmailSend(refreshToken: string, mime: string) {
     /has not been used|is disabled/i.test(err.message || '')
   )
     throw new Error('The Gmail API is not enabled for this site’s Google project yet')
+  if (
+    res.status === 429 ||
+    res.status >= 500 ||
+    /rateLimitExceeded|userRateLimitExceeded|quotaExceeded|backendError/i.test(reasons)
+  )
+    throw new TransientError(err.message ? `Gmail: ${err.message}` : 'Gmail is temporarily unavailable')
   throw new Error(err.message ? `Gmail: ${err.message}` : 'Gmail could not send this email')
 }
 
