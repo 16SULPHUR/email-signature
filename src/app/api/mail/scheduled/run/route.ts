@@ -3,6 +3,9 @@ import { deliver } from '@/lib/server/deliver'
 
 export const maxDuration = 60
 
+const MAX_ATTEMPTS = 5
+const BACKOFF_MINUTES = [5, 15, 45, 120, 240]
+
 async function run() {
   const pool = await getPool()
   const started = Date.now()
@@ -50,6 +53,12 @@ async function run() {
     } else if (result.status === 429) {
       await pool.query(`update scheduled_emails set status = 'pending' where id = $1`, [claimed.id])
       blockedUsers.add(claimed.user_id)
+    } else if (result.transient && claimed.attempts + 1 < MAX_ATTEMPTS) {
+      await pool.query(
+        `update scheduled_emails set status = 'pending', attempts = attempts + 1, error = $2,
+         send_at = now() + make_interval(mins => $3) where id = $1`,
+        [claimed.id, result.error.slice(0, 300), BACKOFF_MINUTES[claimed.attempts] ?? 240],
+      )
     } else {
       await pool.query(`update scheduled_emails set status = 'failed', error = $2 where id = $1`, [
         claimed.id,
@@ -62,7 +71,9 @@ async function run() {
   }
 
   await pool.query(
-    `update scheduled_emails set status = 'pending' where status = 'sending' and claimed_at < now() - interval '10 minutes'`,
+    `update scheduled_emails set status = 'failed',
+     error = 'Interrupted while sending. Check your Gmail Sent folder before rescheduling.'
+     where status = 'sending' and claimed_at < now() - interval '10 minutes'`,
   )
   return Response.json({ sent, failed })
 }

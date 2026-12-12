@@ -4,6 +4,7 @@ import { getPool } from '@/lib/server/db'
 import {
   MAIL_LIMITS,
   ReconnectError,
+  TransientError,
   type MailAttachment,
   buildMime,
   gmailSend,
@@ -26,7 +27,7 @@ export type Delivery = {
   senderIp?: string
 }
 
-export type DeliveryResult = { id: string } | { error: string; status: number; reconnect?: boolean }
+export type DeliveryResult = { id: string } | { error: string; status: number; reconnect?: boolean; transient?: boolean }
 
 const failure = (error: string, status: number, reconnect?: boolean): DeliveryResult => ({
   error,
@@ -98,6 +99,7 @@ export async function deliver(d: Delivery): Promise<DeliveryResult> {
       await pool.query('delete from mail_connections where user_id = $1', [d.userId])
       return failure('Gmail access expired. Connect it again.', 409, true)
     }
+    if (e instanceof TransientError) return { ...failure(e.message, 503), transient: true }
     return failure((e as Error).message, 502)
   }
   await pool.query(
